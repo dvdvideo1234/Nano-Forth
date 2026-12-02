@@ -1,0 +1,2 @@
+DEL OUT65.TXT
+as65.exe -i -h0 -t -g -l65TOKEN.lst -o65TOKEN.bin 65TOKEN.ASM > OUT65.TXT

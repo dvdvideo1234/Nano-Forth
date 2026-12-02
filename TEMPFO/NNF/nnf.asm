@@ -40,7 +40,7 @@ PRIM ABORT
 ;  value erra,0
 
   point found,0
-  point init,_initadr
+  point init,@_initadr
 
 ;COL XMEM
 ;  DW  _MEMp,_SWAP
@@ -208,9 +208,6 @@ COL COMMA
   DW _XDP,_STP
 COL NOP
   DW _exit
-
-;COL @XEP
-;  DW _@XREX,_POPSTX
 
   		
 COL semicolon
@@ -774,6 +771,7 @@ PRIM DOES2
   ADD PW [BP],2
 PRIM DOES1
   ADD PW [BP],2
+PRIM DOES0
 PRIM POP
   PUSH bx
   X
@@ -817,6 +815,7 @@ PRIM NUP_
 
 PRIM EXIT
   X
+@_POPIP:
   POP SI
 @_STKSWP:
   X
@@ -828,10 +827,6 @@ PRIM EXIT
   jc  SHORT @_NEST
   jmp AX
 
-PRIM @XREX
-  push  PW [BX]
-PRIM XREX
-  XCHG  BX,[BP]
 PRIM EXECUTE
 	pop	ax
 	xchg ax,bx
@@ -885,6 +880,12 @@ PRIM DROPX
   POP   BX
   jmps @_EXIT
 
+PRIM  POPX
+  push  bx
+  X
+  POP   BX
+  jmps @_POPIP
+
 ; ^^^^^^^^^^^^^^^^^^
 ; Inner Interpreter
 
@@ -924,6 +925,12 @@ PRIM SWAPSTK
   POP   BX
   next
 
+PRIM  ?PUSHX
+  mov   BX,[BX]
+PRIM  PUSHX
+  mov   SI,BX
+	jmps @__DROP
+  
 PRIM BE
   XCHG AX,BX
   mov ah,0EH
@@ -1011,14 +1018,36 @@ COL eval
 ;------------------------------------------
 ; PEAK & POKE
 
+COL COMPSTR
+  DW  _STRSKIP,_COUNT,_STRCOMMA,_EXIT
+
+COL SCOMP
+  DW  _COUNT,_DUP,_COMMAB
+COL STRCOMMA
+  DW  _XDROP,_XTIMES,_COUNT
+COL COMMAB
+  DW  _XDP
+COL STPB
+  DW  _PUSH,_RSTPB,_POPX
+
+COL COMPILE
+  DW  _RLDP,_COMMA,_exit
+
+COL COMPNOP
+  DW  _LIT,90H,_COMMAB,_EXIT
+
 COL XEP
-  DW _XREX,_POP,_EXIT
+  DW _XR,_EXECUTE,_POPX
+
+COL @XEP!
+  DW _@XR,_EXECUTE,_POPSTX
 
 COL @dopoint
-  DW _POP,_FETCH,_PUSH,_EXIT
+  DW _DOES0,_?PUSHX
 	
 COL @setpoint
-  DW _POP,_P2,_POP
+  DW _DOES1,_XR,_POPSTX
+
 COL SWAPST
   DW _SWAP
 COL STORE
@@ -1041,6 +1070,20 @@ PRIM DUP
   MOV  AX,bx
   JMPS  @_PH  
 
+PRIM  OVER
+  POP   AX
+  push  AX
+  JMPS  @_PH  
+
+COL XDROP
+  DW _EX,_DROPX
+
+PRIM @XR
+  push  PW [BX]
+PRIM  XR
+  XCHG  BX,[BP]
+  NEXT
+
 PRIM DK
   MOV AH,7
   INT 021H
@@ -1052,7 +1095,7 @@ PRIM BK
   INT 016H
   JMPS  @_PH
 
-Albl initadr
+@_initadr:
 ;	dw  _tib,_count,_dict,_PUSHSTR,TO_dict	; GET CMD LINE
 ;  bpnt "init2"
 	DW _dp,_LDP,_SWAP,_TOdict
@@ -1133,6 +1176,14 @@ col xtok?
 
 ;=================================================
 ; TYPE ID
+
+col TIMES
+	dw _push,_xr
+col xTIMES
+        DW _FOR,@@LP2
+@@LP1   DW _J,_EXECUTE
+@@LP2	DW _NEXT,@@LP1
+		DW _RDROP,_EXIT
 
 COL XEMIT
   DW _DOES1,_FETCH,_EMIT,_EXIT

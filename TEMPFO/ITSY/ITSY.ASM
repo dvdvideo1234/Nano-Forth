@@ -1508,9 +1508,9 @@ XT ascPk,@_CLnip_
 xt unpk?,@_DUSWA_
   XOR   ax,ax
   mov   al,[bx]
-  mov   di,ax
   CMP   al,2
   JB    @_notok
+  mov   di,ax
   mov   al,[bx+di]
   CMP   al,'"'
   jNe   @_notok

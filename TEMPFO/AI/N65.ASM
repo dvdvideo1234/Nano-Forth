@@ -8,10 +8,10 @@
 ;   Data stack  : 6502 hardware stack  $0100-$01FF
 ;                 Convention: push hi first, then lo.
 ;                 PLA => lo byte;  second PLA => hi byte.
-;   Return stack: page $0200, indexed by X (RSP).
+;   Return stack: page 0, indexed by X (RSP).
 ;                 X points to lo byte of TOS; X+1 = hi byte.
-;                 Push: DEX DEX, STA $0200,X (lo), STA $0201,X (hi)
-;                 Pop : LDA $0200,X (lo), LDA $0201,X (hi), INX INX
+;                 Push: DEX DEX, STA $00,X (lo), STA $01,X (hi)
+;                 Pop : LDA $00,X (lo), LDA $01,X (hi), INX INX
 ;   Y register  : held = 0 across the NEXT loop for (PC_LO),Y
 ;
 ; Dispatch mechanism (no JSR -- avoids corrupting the data stack):
@@ -58,20 +58,19 @@ PC_LO   EQU  $10    ; ALLWAYS ZERO
 PC_HI   EQU  $11
 AR_LO   EQU  $12
 AR_HI   EQU  $13
-TMP_LO  EQU  $14
-TMP_HI  EQU  $15
-CL_LO   EQU  $16
-CL_HI   EQU  $17
-JMPVEC  EQU  $18    ; 3-byte JMP instruction: opcode at $18, addr at $19/$1A
-JMP_LO  EQU  $19
-JMP_HI  EQU  $1A
-PC_Y    EQU  $1B
-RSP_X   EQU  $1C
-NIB0    EQU  $1D    ; pre-extracted nibbles * 2 (sequential in ZP)
-NIB1    EQU  $1E
-NIB2    EQU  $1F
-NIB3    EQU  $20
-NIBI    EQU  $21    ; nibble index 0-3
+CL_LO   EQU  $14
+CL_HI   EQU  $15
+JMPVEC  EQU  $16    ; 3-byte JMP instruction: opcode at $18, addr at $19/$1A
+JMP_LO  EQU  $17
+JMP_HI  EQU  $18
+NIBI    EQU  $19    ; nibble index 0-3
+RSP_X   EQU  $1A
+NIB0    EQU  $1B    ; pre-extracted nibbles * 2 (sequential in ZP)
+NIB1    EQU  $1C
+NIB2    EQU  $1D
+NIB3    EQU  $1E
+PC_Y    EQU  $1F
+TMP     EQU  $21
 
 RSPBTM  EQU  $80    ; CIRCULAR RETURN STACK BOTTOM - 128 BYTES
 
@@ -101,7 +100,7 @@ TBLOP:
         DW    N_POP              ; 14   POP
         DW    N_RSTORE           ; 15   !R+
 
-        DW    N_FROM             ; 16
+        DW    N_ESC              ; 16
         DW    N_BP               ; 17
         DW    N_XOR              ; 18
         DW    N_AFETCH           ; 19
@@ -125,91 +124,98 @@ TBLOP:
 ;
 ;----------------------------------------------------------------------
 
-N_FROM:         ; RETURN TO 6502    TO ADRES PC_HI:PC_Y
-  LDX   PC_HI 
-  LDY   PC_Y
-  BNE   FROM4
-  DEX
-FROM4:
-  DEY
-  TXA
-  PHA
-  TYA
-  PHA
-  RTS
+
+BP_VECT DW 0
+
+N_BP:
+  JMP   (BP_VECT)
+
+N_ESC:          ; RETURN TO 6502    TO ADRES PC_HI:PC_Y
+  LDA   PC_HI
+  STA   TMP
+  JMP   (PC_Y)
 
 TO4TH:      ; Y & PC_HI  is set BY CALL TO THIS ADDRESS 
-  PLA   
+  CLC
+  PLA 
+  ADC #1
   TAY
   PLA   
+  ADC #0
   STA  PC_HI
-  INY
-  BNE  GETW
-  INC  PC_HI
   JMP   GETW    ; AFTER EXIT  Y MUST BE EVEN
 
+N_XOR:
+  PLA
+  TSX
+  INX
+  INX
+  XOR  $100,X      ;NXT_LO
+  STA  $100,X      ;NXT_LO             ; TOP_LO = sum lo
+  PLA
+  XOR  $101,X      ;NXT_HI
+  STA  $101,X      ;NXT_HI
+
 NEXT:  
-  LDY  PC_Y             ; 2  
+  LDY  PC_Y             ; 4  
 
 GETW: 
-  LDA  (PC_LO),Y        ; 5  FETCH BYTE
-  TAX
-  LSR
-  INY                   ; 5  
-  LDA  (PC_LO),Y        ; 5  FETCH BYTE
-  INY                   ; 5  
-  BNE  NEXT_TST         ; 3  INCR SWEET16 PC FOR FETCH
+  LDA  (PC_LO),Y; 5  FETCH BYTE
+  TAX           ;2
+  LSR           ;2
+  INY           ;2                   ; 5  
+  LDA  (PC_LO),Y; 5  FETCH BYTE
+  INY           ;2                   ; 5  
+  BNE  NEXT_TST ; 3  INCR SWEET16 PC FOR FETCH
   INC  PC_HI            ;   
 
 NEXT_TST:
-  BCS  NIBS               ; carry set -> odd -> nibble dispatch
+  BCS  NIBS      ; 3   24       ; carry set -> odd -> nibble dispatch
 
   STX   CL_LO
   PHA
-;  LDY  PC_LO
   LDA  PC_HI
   JSR   RPUSH
   LDY   CL_LO
-;  STY  PC_Y
   PLA
   STA  PC_HI
   JMP  GETW
 
 NIBS:
-  STY  PC_Y 
-  DEX
-  STX  CL_LO
-  STA  CL_HI
+  STY  PC_Y     ;3
+  DEX           ;2
+  STX  CL_LO    ;3
+  STA  CL_HI    ;3
 
-  TAY
-  AND  #$0F
-  STA  NIB2
-  TYA     ; Extract nibble 3: bits 7:4 of CL_HI
-  LSR
-  LSR
-  LSR
-  LSR
-  STA  NIB3
-  TXA
-  AND  #$0F
-  STA  NIB0
+  TAY           ;2
+  AND  #$0F     ;2
+  STA  NIB2     ;3
+  TYA           ;2 Extract nibble 3: bits 7:4 of CL_HI
+  LSR           ;2
+  LSR           ;2
+  LSR           ;2
+  LSR           ;2
+  STA  NIB3     ;3
+  TXA           ;2
+  AND  #$0F     ;2
+  STA  NIB0     ;3
   TXA     ; Extract nibble 3: bits 7:4 of CL_HI
-  LSR
-  LSR
-  LSR
-  LSR
-  STA  NIB1
+  LSR           ;2
+  LSR           ;2
+  LSR           ;2
+  LSR           ;2
+  STA  NIB1     ;3
 
-  LDA  #3
-  STA  NIBI
+  LDA  #3       ;2
+  STA  NIBI     ;3  56
 
 NIBDISPATCH:
-  LDX  NIBI
-  LDA  NIB0,X             ; NIB0+NIBI = nibble[NIBI] * 2
+  LDX  NIBI     ;4
+  LDA  NIB0,X   ;5          ; NIB0+NIBI = nibble[NIBI] * 2
 DISPATCH:
-  ASL
-  STA  JMP_LO             ; INDEX IN TABLE
-  JMP  JMPVEC
+  ASL           ;2
+  STA  JMP_LO   ;3           ; INDEX IN TABLE
+  JMP  JMPVEC   ;9  23
 
 N_AFETCH:
   LDX   #AR_LO
@@ -244,14 +250,10 @@ N_POP:
   JMP   PHAY
 
 N_DUP:
-  PLA                     ; lo
-  TAY
-  PLA                     ; hi
-  TAX
-  PHA
-  TYA
-  PHA
-  TXA
+  TSX
+  INX
+  LDY  $100,X 
+  LDA  $101,X
   JMP   PHAY
 
 N_J:
@@ -278,12 +280,12 @@ N_XR:
   PLA                     ; data TOS lo
   TAY
   PLA                     ; data TOS hi
-  STA   TMP_HI
+  STA   TMP
   LDA   1,X
   PHA
   LDA   0,X
   PHA
-  LDA   TMP_HI
+  LDA   TMP
   STA   1,X
   STY   0,X
   JMP   NIBDONE
@@ -300,11 +302,25 @@ N_XA:
   STA   1,X
   JMP   NIBDONE
 
+N_IFM:
+  SEC
+  PLA 
+  SBC   #1                    ; lo
+  TAY
+  PLA                     ; hi
+  SBC   #0
+  PHA
+  ASL
+  TYA
+  PHA
+  BCS   N_SKIP
+  JMP   N_JMP
+
 N_IF:
   PLA                     ; lo
-  STA  TMP_LO
+  STA  TMP
   PLA                     ; hi
-  ORA  TMP_LO             ; zero test
+  ORA  TMP                ; zero test
   BNE   N_SKIP
 
 N_JMP:
@@ -336,99 +352,78 @@ N_RETZ:
 N_SKIP:
   JMP   NEXT
  
-N_IFM:
-  SEC
-  PLA 
-  SBC   #1                    ; lo
-  TAY
-  PLA                     ; hi
-  SBC   #0
-  PHA
-  ASL
-  TYA
-  PHA
-  BCS   N_SKIP
-  JMP   N_JMP
-
 N_NAND:
-  PLA                     ; b lo
-  STA  TMP_LO
-  PLA                     ; b hi
-  STA  TMP_HI
-  PLA                     ; a lo
-  AND  TMP_LO
-  EOR  #$FF               ; NAND lo
-  TAY
-  PLA                     ; a hi
-  AND  TMP_HI
-  EOR  #$FF               ; NAND hi
-  JMP   PHAY
-
-N_XOR:
-  PLA                     ; b lo
-  STA  TMP_LO
-  PLA                     ; b hi
-  STA  TMP_HI
-  PLA                     ; a lo
-  XOR  TMP_LO
-  TAY
-  PLA                     ; a hi
-  XOR  TMP_HI
-  JMP   PHAY
-
-N_P2DIV:
+  PLA
   TSX
   INX
+  INX
+  AND  $100,X      ;NXT_LO
+  EOR  #$FF               ; NAND lo
+  STA  $100,X      ;NXT_LO             ; TOP_LO = sum lo
+  PLA
+  AND  $101,X      ;NXT_HI
+  EOR  #$FF               ; NAND HI
+  STA  $101,X      ;NXT_HI
+  JMP   NIBDONE
+
+N_P2DIV:
+  PLA
+  TSX
+  INX
+  INX
   CLC
-  LDA  $200,X      ;TOP_LO
-  ADC  $202,X      ;NXT_LO
-  STA  $200,X      ;TOP_LO             ; TOP_LO = sum lo
-  STA  $202,X      ;NXT_LO             ; NXT_LO = sum lo  (both get sum)
-  LDA  $201,X      ;TOP_HI
-  ADC  $203,X      ;NXT_HI
-  STA  $201,X      ;TOP_HI             ; TOP_HI = sum hi
-  STA  $203,X      ;NXT_HI             ; NXT_HI = sum hi
-  ROR  $201,X      ;TOP_HI
-  ROR  $200,X      ;TOP_LO
+  ADC  $100,X      ;NXT_LO
+  STA  $100,X      ;NXT_LO             ; TOP_LO = sum lo
+  TAY
+  PLA
+  ADC  $101,X      ;NXT_HI
+  STA  $101,X      ;NXT_HI
+  ROR              ;TOP_HI
+  PHA
+  TYA
+  ROR              ;TOP_LO
+  PHA
   JMP   NIBDONE
 
 N_PMUL:
   TSX
   INX
-  LDA  $202,X      ;NXT_LO           
+  LDA  $102,X      ;NXT_LO           
   LSR
+  PLA              ;TOP_LO
   BCC  PMUL_SHIFT         ; C=0 -> NXT was even -> skip add
   CLC
-  LDA  $200,X      ;TOP_LO
   ADC  AR_LO
-  STA  $200,X      ;TOP_LO
-  LDA  $201,X      ;TOP_HI
+  TAY
+  PLA              ;TOP_HI
   ADC  AR_HI
-  STA  $201,X      ;TOP_HI
+  PHA
+  TYA
 PMUL_SHIFT:
-  ROR  $201,X      ;TOP_HI
-  ROR  $200,X      ;TOP_LO
-  ROR  $203,X      ;NXT_HI 
-  ROR  $202,X      ;NXT_LO
+  ROR  #101,X      ;TOP_HI
+  ROR              ;TOP_LO
+  PHA
+  ROR  #103,X      ;NXT_HI 
+  ROR  #102,X      ;NXT_LO
   JMP   NIBDONE
 
 N_SDIV:
   TSX
   INX
-  ASL  $202,X      ;NXT_LO
-  ROL  $203,X      ;NXT_HI 
-  ROL  $200,X      ;TOP_LO
-  ROL  $201,X      ;TOP_HI
+  ASL  #102,X      ;NXT_LO
+  ROL  #103,X      ;NXT_HI 
+  ROL  #100,X      ;TOP_LO
+  ROL  #101,X      ;TOP_HI
   SEC
-  LDA  $200,X      ;TOP_LO
+  LDA  #100,X      ;TOP_LO
   SBC  AR_LO
   TAY                     ; save lo of (TOP - AREG)
-  LDA  $201,X      ;TOP_HI
+  LDA  #101,X      ;TOP_HI
   SBC  AR_HI
   BCC  SDIV_DONE          ; borrow -> TOP < AREG -> skip
-  STY  $200,X      ;TOP_LO
-  STA  $201,X      ;TOP_HI
-  INC  $202,X      ;NXT_LO
+  STY  #100,X      ;TOP_LO
+  STA  #101,X      ;TOP_HI
+  INC  #102,X      ;NXT_LO
 SDIV_DONE:
   JMP   NIBDONE
 
@@ -450,13 +445,13 @@ RPH1:
 
 RPOP:
   LDX   RSP_X
-  LDA   1,X
-  LDY   0,X
   INX   
   INX   
   BMI   RPH1
-  LDX   #128
+  LDX   #128+2
 RPH1:
+  LDA   1-2,X
+  LDY   0-2,X
   STX   RSP_X
   RTS
 
@@ -545,5 +540,5 @@ NANO_START:
         NOP
         JSR TO4TH               ; 
 
-        DW   $0003              ; nibble0 = DUP (2)
-        DW   $0009              ; nibble0 = ;   (8)
+        DW   $3000              ; nibble3 = DUP (2)
+        DW   $9000              ; nibble3 = ;   (8)
