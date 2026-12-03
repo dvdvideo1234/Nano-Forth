@@ -16,11 +16,12 @@
 ; =====================================================================
 ; Direct Micro-Forth  VM for 6502 
 ; =====================================================================
-;       0       1       2       3       +
-;       jmp     +2/     DUP     J           ;   MINIMAL COMMANDS
-;       if      +*      XA      XR      +4
-;       if-     -/      PUSH    @R+     +8
-;       ;       NAND    POP     !R+     +12
+;   +      0       1       2       3      
+;------------------------------------------
+;   0      jmp     +2/     DUP     J       ;   MINIMAL COMMANDS
+;   4      if      +*      XA      XR     
+;   8      if-     -/      PUSH    @R+    
+;  12      ;       NAND    POP     !R+    
 
 align2      macro
   if * & 1
@@ -60,8 +61,10 @@ TMP     equ     $1A
 TMP2    equ     $1B
 
 ; Важно за VM6502D IO:
-; BEMIT	 = $F000  Извеждане на един символ  -- REGY  ВХОД
-; BKEY	 = $F004  Въвеждане на един символ  -- REGY  ИЗХОД
+; BACCEPT 	= $F00A  Подаване дължина на буфер  -- ( A:Y -- A:Y)
+; BINCLUDE	= $F008  Подаване адрес на име на файл  -- A:Y  ВХОД
+; BEMIT	    = $F000  Извеждане на един символ  -- REGY  ВХОД
+; BKEY	    = $F004  Въвеждане на един символ  -- REGY  ИЗХОД
 ;   AREG <> 0  — символът е наличен.
 ;   AREG =  0  — няма наличен символ.
 ; CLRSCR          Изчистване на екрана CLRSCR	—	Извежда ^L ($0C) чрез BEMIT
@@ -69,15 +72,637 @@ TMP2    equ     $1B
     org $800
 
     jmp     P_INIT
-; : SKIPLINE  10 PARSE 2DROP ;
+
+; =====================================================================
+; ПРОМЕНЛИВИ
+; =====================================================================
+
+    align2          
+N_XDP:      ;  H| ИГРАЕ РОЛЯТА НА ОБВИВКА
+  dw N_DP
+  ; SOME INITIALIZAION ABOVE
+  dw N_EX
+  ; SOME FINALIZAION AFTER
+N_TODP:
+  dw N_TOVAL
+N_DP:         ; H -- КРАЙ НА КОДА
+  dw N_CNST, _END_CODE
+
+N_XNUMPTR:
+  dw N_NUMPTR,N_EX
+N_TONUMPTR:
+  dw N_TOVAL
+N_NUMPTR:       ; ?C^
+  dw N_CNST,FINAL
+
+N_TOHOFS:
+  dw N_TOVAL
+N_HOFS:         ; HOFS --OFFSET OF COMPILING POINTER
+  dw N_CNST, 0
+
+N_SETBASEM:
+  dw  P_DOES+1, N_FETCH, P_DEC2+1, P_WBB, P_DROP+1, P_INC2+1
+N_TONUMBASE:    ; (SET METHOD)
+  dw  N_TOVAL
+N_NUMBASE:      ; КОНСТАНТА (НАЧАЛНА СТОЙНОСТ 10)
+  dw  N_CNST, 10
+
+N_DEC:          ; DEC
+  dw  N_SETBASEM, 10
+N_HEX:          ; HEX
+  dw  N_SETBASEM, 16
+N_BIN:          ; BIN
+  dw  N_SETBASEM, 2
+N_B36:          ; B36
+  dw  N_SETBASEM, 36
+
 ; : \  SKIPLINE ;
-; : \`  SKIPLINE ;
+N_TILEND0:           ; \`
+N_TILEND:           ; \
+  dw P_ZERO, N_TOLTIB, P_RET+1
+
 ; : (  41 PARSE 2DROP ;
-; : (`  41 PARSE 2DROP ;
+N_LEFTPAR0:          ; (`
+N_LEFTPAR:          
+  dw  N_SKIPL, 41
+
+
+N_XLTIB:      ; (GET/SET METHOD)
+  dw N_LTIB, N_EX
+N_TOLTIB:     ; (SET METHOD)
+  dw N_TOVAL
+N_LTIB:       ; (GET METHOD) ДЪЛЖИНА НА TIB
+  dw N_CNST, $0200   
+
+N_TOETIB:     ; (SET METHOD)
+  dw N_TOVAL
+N_ETIB:       ; (GET METHOD) КРАЙ НА TIB
+  dw N_CNST, $0280   
+
+N_XDICT:
+  dw N_DICT,N_EX
+N_TODICT:
+  dw N_TOVAL
+N_DICT:     ; НАЧАЛО НА РЕЧНИКА
+  dw N_CNST,$8000
+
+N_GETCHAR:
+  dw  N_XNUMPTR   ; fall-thru без ; -> направо в C@+
+N_C_P:            ; C@+ 
+  dw  P_PUSH+1, P_CRFETCHP+1, P_POP+1, P_RET+1
+
+N_LLEN:      ;  LLN КОНСТАНТА (НАЧАЛНА СТОЙНОСТ 64)
+  dw  N_CNST, 256  ; $100
+
+
+N_ERRV:           ; ERRV
+  dw  N_DFR, N_ERRDOT
+
+N_SET_ACCEPT:
+  dw  N_LIT, N_ZACCEPT
+N_TOACCEPT:
+  dw N_TOVAL
+N_ACCEPT:         ; ACCEPT
+  dw  N_DFR, N_ZACCEPT
+N_OK:             ; OK
+  dw  N_DFR, N_OKDOT
+
+N_OKDOT:
+  dw  N_CSDOT
+  db  OKE-*-1
+  db  " Ok", 13, 10, "VM: "
+OKE:
+  align2
+  dw  P_RET+1
+  
+N_CLRSCR:         ; CLRSCR
+  dw  N_LIT, 12
+N_EMIT:           ; EMIT
+  dw  N_DFR, N_VM_EMIT
+N_KEY:            ; KEY
+  dw  N_DFR, N_VM_KEY
+
 
     align2
+N_TOFIND:
+  dw  N_SETPOINT        ; (STPNT  - SET METHOD
+N_FOUND:                ; FOUND
+  dw  N_DOPOINT         ; (GTPNT  - GET METHOD
+  dw  0   ; PENDING INITIALIZATION
 
 
+N_TOINIT:
+  dw  N_SETPOINT        ; (STPNT  - SET METHOD
+N_INITED:               ; INITED
+  dw  N_DOPOINT         ; (GTPNT  - GET METHOD
+  dw  N_ONSTART       ; MUST BE INITIALIZATED
+
+;------------------ COMPILER ------------------------------------
+
+N_QUAN:       ; QUAN
+  dw  N_COMPILE, N_VAR2
+N_VALUE:      ; VALUE
+  dw  N_COMPILE, N_TOVAL
+N_CONST:      ; CONST   CREATE
+  dw  N_DPENTRY, N_COMPIF, N_CNST, N_COMMA
+  
+N_VQUAN:       ; QUAN
+  dw  N_COMPILE, N_VAR2
+N_VECTOR:      ; VALUE
+  dw  N_COMPILE, N_TOVAL
+N_DEFER:      ; DEFER   DFR
+  dw  N_DPENTRY, N_COMPIF, N_DFR, N_COMMA
+  
+N_COMPIF:
+  dw  P_DOES+1, N_STR, N_COMMA, N__EXEC, P_RET+1
+
+N_XSWAP:
+  dw  N_EX, P_SWAP+1, P_RET+1
+
+; : BEGIN`  H ;
+N_BEGIN:        ; BEGIN`
+N_HERE:         ; HERE
+  dw  N_HOFS, N_DP, P_JMP+1, N_ADD
+
+N_XTHEN:        ; THEN|
+  dw  N_EX
+; : THEN`  H SWAP ! ;
+N_THEN:        ; THEN`
+  dw  N_DP
+N_SWAPST:       ; SWAP!
+  dw  P_SWAP+1, P_JMP+1, N_STORE
+
+N_MARKF:         ; MARK>`
+  dw  N_DP, P_ZERO+1, P_JMP+1, N_COMMA
+
+N_AHEAD:          ; AHEAD`
+  dw  N_COMPIF, P_JMP+1, N_MARKF
+
+; : WHILE`  COMPILE (IF  H  0 ,  SWAP ;
+N_WHILE:            ; WHILE`
+  dw  N_XSWAP
+; : IF`  COMPILE (IF  H  0 , ;
+N_IF:             ; IF`
+  dw  N_COMPIF, P_IF+1, N_MARKF
+
+; : ELSE`  COMPILE (BR  H  0 ,  SWAP  H SWAP ! ;
+N_ELSE:           ; ELSE`
+  dw  N_XTHEN, N_XSWAP, N_AHEAD
+
+; : REPEAT`  COMPILE (BR  ,  H SWAP ! ;
+N_REPEAT:             ; REPEAT`
+  dw  N_XTHEN
+; : AGAIN`  COMPILE (BR  , ;
+N_AGAIN:             ; AGAIN`
+  dw  N_COMPIF, P_JMP+1, N_COMMA
+
+; : UNTIL`  COMPILE (IF  , ;
+N_UNTIL:             ; UNTIL`
+  dw  N_COMPIF, P_IF+1, N_COMMA
+ 
+; : ?ERR  IF (ABORT THEN ;
+N_?ERR:
+  dw  N_ZIF, N_ABORT, P_RET+1
+
+; : '  TOKEN? FIND DROP @ ;
+N_TICK:
+  dw  N_TOKEN?, N_FIND, N_ABORT_QZ, P_JMP+1, N_FETCH
+
+;---------------------- REFISTERS -----------------------------
+
+    align2
+P_I:      ; I
+    ldx     RSP_X
+    jmp     _ZPUSH
+
+    align2
+P_K:      ; K
+    ldx     RSP_X
+    inx     
+    inx     
+    bmi     P_J2
+    ldx     #128
+    bmi     P_J2
+
+    align2
+P_J:      ; J
+    ldx     RSP_X
+P_J2:
+    inx     
+    inx     
+    bmi     _ZPUSH
+    ldx     #128
+_ZPUSH:
+    lda     1,x                     ; 2nd element hi
+    ldy     0,x                     ; 2nd element lo
+    jmp     PHAY
+
+;---------------------- STACK -----------------------------
+
+    align2
+P_ALD:            ; A@
+    ldx     #AR_LO
+    bne     _ZPUSH
+
+    align2
+P_AFETCHP:        ; @A+
+    ldx   #AR_LO
+    jmp   _FETCHP
+
+    align2
+P_SWAP:
+    pla     
+    tay
+    pla
+    tax
+    pla
+    sta     TMP 
+    pla
+    sta     TMP2 
+    txa
+    pha
+    tya
+    pha
+_TMPBACK:
+    ldx     #TMP
+    jmp     _ZPUSH
+
+    align2
+P_PUSH:     ; PUSH
+    pla                             ; lo
+    tay
+    pla                             ; hi
+    jsr     RPUSH
+    jmp     NEX
+
+    align2
+P_DOES2:    ; (DZ2
+    jsr   RINC2
+    nop                 ; FIX: 3 байта JSR + 1 = четно, без запълване от ALIGN
+
+    align2
+P_DOES1:    ; (DZ1
+    jsr   RINC2
+    nop                 ; FIX: 3 байта JSR + 1 = четно, без запълване от ALIGN
+
+    align2
+P_DOES:     ; (DZ
+P_POP:      ; POP
+    jsr     RPOP
+    jmp     PHAY
+
+    align2
+P_WBB:      ; W>BB ( W -- BLO BHI)  256/MOD
+    pla
+    tay
+    pla
+    tax
+    lda   #0
+    pha
+    tya   
+    pha
+_PH0X:
+    lda   #0
+_PHAX:                            
+    pha
+    txa
+    pha
+    jmp     NEX
+
+    align2
+N_2DUP:
+    dw  P_OVER+1, P_RETCODE+1
+P_OVER:     ; OVER
+    tsx
+    inx
+    inx
+    db      $A9   ; SKIP CODE BYTE
+
+    align2
+P_DUP:      ; DUP
+    tsx
+    inx
+    ldy     $0100,x 
+    lda     $0101,x
+    jmp     PHAY
+
+    align2
+P_NIP:      ; NIP
+    pla                             ; lo
+    tay
+    pla                             ; hi
+    tax
+    pla                             
+    pla 
+_PHXY:                            
+    txa   
+    jmp     PHAY
+
+N_MROT:       ; -ROT
+  dw  N_ROT
+N_ROT:        ; ROT
+  dw  P_PUSH+1,P_SWAP+1,P_POP+1,P_SWAP+1
+N_NOP:            ; NOP
+  dw  P_RET+1
+
+
+;---------------- LOGIC ---------------------------------
+
+    align2
+N_EQU:      ; =
+    dw  N_SUB, P_RETCODE+1
+P_ZEQ:      ; 0=
+    pla                             ; lo
+    sta     TMP
+    pla                             ; hi
+    ora     TMP                     ; zero test
+    beq     P_MONE
+
+    align2
+P_ZERO:     ; 0
+    sec
+    db      $A9   ; SKIP CODE BYTE
+    
+    align2
+P_MONE:     ; -1
+  clc
+_CARRY_F:   ; CARRY TO FLAG
+    lda     #0
+    sbc     #0
+    pha
+    pha
+    jmp     NEX
+
+    align2
+P_ULESS_:             ; (U<
+    pla
+    tsx
+    inx
+    inx
+    sbc    $0100,x 
+    tay
+    pla
+    sbc     $0101,x               
+    pha
+    tya
+    pha
+    jmp     _CARRY_F
+
+    align2
+N_LESS:      ; <
+    dw  N_SUB, P_RETCODE+1
+P_ZLESS:          ; 0<
+    pla                             ; lo
+    pla                             ; hi
+    eor     #$80                    
+    asl a
+    jmp     _CARRY_F
+
+    align2
+N_NEG:          ; NEG
+  dw  P_DEC+1, P_RETCODE+1
+
+P_NOT:      ; NOT
+    lda     #255
+    pha
+    pha
+
+P_XOR:      ; XOR
+    pla
+    tsx
+    inx
+    inx
+    eor     $0100,x                 
+    sta     $0100,x                 
+    pla
+    eor     $0101,x                 
+    sta     $0101,x                 
+    jmp     NEX1                      
+
+    align2
+N_ANDLIT:     ; (#&
+  dw  P_RFETCHP+1, P_RETCODE+1
+
+P_AND:             ; AND
+    pla
+    tsx
+    inx
+    inx
+    and     $0100,x                 ; NXT_LO
+    sta     $0100,x                 ; TOP_LO = sum lo
+    pla
+    and     $0101,x                 ; NXT_HI
+    sta     $0101,x                 ; NXT_HI
+    jmp     NEX
+
+    align2
+P_OR:             ; OR
+    pla
+    tsx
+    inx
+    inx
+    ora     $0100,x                 ; NXT_LO
+    sta     $0100,x                 ; TOP_LO = sum lo
+    pla
+    ora     $0101,x                 ; NXT_HI
+    sta     $0101,x                 ; NXT_HI
+    jmp     NEX
+
+
+;----------------------- MATH --------------------------
+
+    align2
+P_P2DIV:          ; +2/    (A B -- (A+B) (CARRY:(A+B) SHR 1)  )
+    pla
+    tsx
+    inx
+    inx
+    clc
+    adc     $0100,x                 ; NXT_LO
+    sta     $0100,x                 ; TOP_LO = sum lo
+    tay
+    pla
+    adc     $0101,x                 ; NXT_HI
+    sta     $0101,x                 ; NXT_HI
+_2DIV:
+    ror a                            ; TOP_HI
+    pha
+    tya
+    ror a                           ; TOP_LO
+    pha
+    jmp     NEX
+
+    align2
+P_2DIV:
+    clc
+    pla
+    tay
+    pla
+    bcc     _2DIV
+
+    align2
+P_2MUL:             ; 2*
+    tsx
+    inx
+    asl     $0100,x                 ; NXT_LO
+    rol     $0101,x                 ; NXT_HI
+    jmp     NEX
+
+    align2
+P_UMMUL:          ; (UM*
+    jsr   _GETW ; TOP  Е В SRC
+    tsx
+    inx
+    ldy   #16
+_MULLP:
+    lda     $0100,x                 ; NXT_LO         
+    lsr a
+    bcc     PMUL_SHIFT              ; C=0 -> NXT was even -> skip add
+    clc
+    lda     SRC_LO                  ; TOP_LO
+    adc     AR_LO
+    sta     SRC_LO
+    lda     SRC_HI                  ; TOP_HI
+    adc     AR_HI
+    sta     SRC_HI
+PMUL_SHIFT:
+    ror     SRC_HI                 ; TOP_HI
+    ror     SRC_LO                 ; TOP_LO
+    ror     $0101,x                 ; NXT_HI 
+    ror     $0100,x                 ; NXT_LO
+    dey
+    bne     _MULLP
+_LDSRC:
+    ldx     #SRC_LO
+    jmp     _ZPUSH
+
+    align2
+P_DEPTH:              ; DEPTH
+    tsx
+    txa
+    eor     #255       ; Коригирано от XOR към EOR
+    lsr a
+    tay
+    lda     #0
+    jmp     PHAY
+
+    align2
+P_UMDIVMOD:     ; (UM/MOD
+    jsr   _GETW ; TOP  Е В SRC,    TSX,    INX
+    tsx
+    inx
+
+    ldy   #16
+_DIVLP:
+    asl     $0100,x                 ; NXT_LO
+    rol     $0101,x                 ; NXT_HI
+    rol     SRC_LO                  ; TOP_LO
+    rol     SRC_HI                  ; TOP_HI 
+    bcs     _DSUB                   ; FIX: 17-ти бит -> остатъкът със сигурност >= AREG
+    lda     SRC_HI                  ; TOP_HI
+    cmp     AR_HI
+    bcc     _1DIV_DONE              ; TOP < AREG -> skip
+    bne     _DSUB
+    lda     SRC_LO                  ; TOP_LO
+    cmp     AR_LO
+    bcc     _1DIV_DONE
+_DSUB:
+    lda     SRC_LO                  ; TOP_LO
+    sec
+    sbc     AR_LO
+    sta     SRC_LO
+    lda     SRC_HI                  ; TOP_HI
+    sbc     AR_HI
+    sta     SRC_HI
+    inc     $0100,x                ; NXT_LO
+_1DIV_DONE:
+    dey
+    bne     _DIVLP
+    jmp     _LDSRC
+
+    align2
+P_DEC2:     ; 2-
+    clc
+    db      $A9   ; SKIP CODE BYTE
+P_DEC:      ; 1-
+    sec
+    pla
+    sbc     #1
+    bcs     PHAR
+    tsx
+    dec     $0101,x      
+    bcc     PHAR
+          
+    align2
+P_INC2:     ; 2+
+    sec
+    db      $A9   ; SKIP CODE BYTE
+P_INC:      ; 1+
+    clc
+    pla
+    adc     #1
+    bcc     PHAR
+    tsx
+    inc     $0101,x                
+PHAR:
+    pha
+    jmp     NEX1                        
+          
+; N__ADDRET:    ; (;#+
+;   dw  P_RFETCHP+1, N_ADD, P_RDROPX+1
+N__ANDRET:    ; (;#&
+  dw  P_RFETCHP+1, P_AND, P_RDROPX+1
+
+N_SUBLIT:     ; (#-
+  dw  P_RFETCHP+1
+N_SUB:            ; -
+  dw  N_NEG
+N_ADD:            ; +
+  dw  P_P2DIV+1
+N_DROP:           ; DROP
+  dw  P_DROPX+1
+
+
+;-------------------------------------------------
+; COMPILING
+;-------------------------------------------------
+  
+N_DZCOM:       ; (;@,
+  dw  P_DOES+1
+N__COMMA:       ; @,
+  dw  N_FETCH
+N_COMMA:      ; ,
+  dw  N_XDP
+N_STP:        ; !+
+  dw  P_PUSH+1,P_RSTOREP+1,P_POP+1,P_RET+1
+N_COMPILE:      ; COMPILE
+  dw  P_RFETCHP+1, P_JMP+1, N_COMMA
+
+N_DZCOMB:       ; (;@C,
+  dw  P_DOES+1
+N__COMMAB:      ; @C,
+  dw  N_FETCH
+N_COMMAB:      ; C,
+  dw  N_XDP
+N_STPB:        ; C!+
+  dw  P_PUSH+1,P_CRSTOREP+1,P_POP+1,P_RET+1
+
+
+; : ALIGN  H ODD ALLOT ;
+N_ALIGN:        ; ALIGN
+  dw  N_HERE, P_ODD+1
+N_ALLOT:      ; ALLOT
+  dw  N_XDP, N_ADD, P_RET+1
+
+; : HEX  16 BASE! ;
+; HEX
+
+; : C!  C!+ DROP ;
+N_STB:        ; C!
+  dw  N_STPB, P_DROPX+1
+; : '  TOKEN? FIND DROP @ ;
+
+;------------------------------------------------------
 ;N_VM_INCLUDE:
 ;  dw  N_IOADR, $F008
 ;
@@ -108,6 +733,17 @@ TMP2    equ     $1B
 ;  jmp   P_RET
 ;
 
+;---------------------- IO ------------------------------
+
+; : SKIPLINE  10 PARSE 2DROP ;  MAKE SENSE IF THERE IS CHAR(10)
+; (SKIPL  - GET METHOD  SKIPLINE
+N_SKIPL:     
+  dw P_RFETCHP+1, P_RDROP+1 
+N_SKIPLINE:
+  dw N_PARSE, N_2DROP, P_RET+1
+
+N_INCLUDE:                  ; INCLUDE ( -- )  INCLUDE име
+  dw  N_TOKEN?, N_TILEND, P_IOINC+1, P_RET+1
 
 N_VM_EMIT:
   dw  P_IOEMIT+1, P_DROPX+1
@@ -119,34 +755,45 @@ _KEY0:
   dw  P_RET+1
 
 
+; BACCEPT ( MAXLEN -- NEWLEN) READLN FROM INCLUDE FILE
+; ALL CTRLS BECAME " " (SPC)
+; BUFFADR := $200; MAXLEN := $100;
+; if newlen = -1  this means  end of include (nested)  
+; therefor  we start using other primitive  of ACCEPT ( on error too)
+
+  align2
+P_BACCEPT:    
+  lda #$C
+  bne _IOINC
+
 P_IOEMIT:
-  clc
-  nop
-P_IOKEY:
-  lda #$F0
-  sta TMP2
   lda #0
-  rol a
-  rol a
-  rol a
-  sta TMP
-  pla
-  tay
-  pla
-  jsr TMPJMP
-  jmp PHAY
+  beq _IOINC
+
+  align2
+P_IOKEY:
+  lda #4
+  bne _IOINC
 
   align2
 P_IOINC:                    ; (INC ( adr -- )  $F008 - файл като вход
-  lda #$F0
-  sta TMP2
+  clc
   lda #8
+_IOINC:
+  ldy #$F0
+  sty TMP2
   sta TMP
   pla
   tay
   pla
+  bcs _IOBYTES
   jsr TMPJMP
   jmp NEX
+_IOBYTES:
+  jsr TMPJMP
+  jmp PHAY
+
+;------------------- SPECIAL -------------------------
 
   align2
 N_2LIT:       ; (2#  2LIT
@@ -189,20 +836,6 @@ N_EXECUTE:    ; EXECUTE
 N_SETPOINT:   ; (PNT!  - SET METHOD
   dw P_DOES1+1, P_XR+1, P_RSTOREP+1, P_RDROPX+1
 
-N__ADDRET:    ; (;#+
-  dw  P_RFETCHP+1, N_ADD, P_RDROPX+1
-N__ANDRET:    ; (;#&
-  dw  P_RFETCHP+1, N_AND, P_RDROPX+1
-
-N_ANDLIT:     ; (#&
-  dw  P_RFETCHP+1
-N_AND:
-  dw  P_NAND+1, P_NOT+1, P_RET+1
-
-N_SUBLIT:     ; (#-
-  dw  P_RFETCHP+1
-N_SUB:            ; -
-  dw  N_NEG,P_P2DIV+1,P_DROPX+1
 
 ;----------------------------------------------------
 ; SPECIAL
@@ -237,7 +870,7 @@ P_TOCODE:       ; (F>  - СЛЕД  НЕГО - fall-thru  валиден машинен код за примитив
     jmp   (PCY)
 
     align2
-N_DEFER:        ; (DFR ; fall-thru 
+N_DFR:        ; (DFR ; fall-thru 
   dw  P_DOES+1
 N__EXEC:        ; @EXEC
   dw  N_FETCH,P_RETCODE+1   ; fall-thru 
@@ -316,20 +949,26 @@ P_RDROPX:       ; RDROP;
     jmp     P_RET
 
     align2
-N_MIF:      ; (-IF
-    dw      P_INC+1, P_RETCODE+1
-P_IFM:          ; (IF-
-    sec
-    pla      
-    sbc     #1                      ; lo
-    tax
-    pla                             ; hi
-    sbc     #0
-    pha
-    asl a
-    txa
-    pha
-    bcs     P_SKIP               
+N_IFM:      ; (IF-
+;   dw      P_INC+1
+    dw      P_DEC+1, P_RETCODE+1
+P_MIF:          ; (-IF
+;P_IFM:          ; (IF-
+;    sec
+;    pla      
+;    sbc     #1                      ; lo
+;    tax
+;    pla                             ; hi
+;    sbc     #0
+;    pha
+;    asl a
+;    txa
+;    pha
+;    bcs     P_SKIP               
+    tsx
+    inx
+    lda   $101,x
+    bmi     P_SKIP               
     jmp     P_JMP
 
     align2
@@ -399,128 +1038,6 @@ NOINCHI:
     jmp     NEX1                        
 
     align2
-P_DEC2:     ; 2-
-    clc
-    db      $A9   ; SKIP CODE BYTE
-P_DEC:      ; 1-
-    sec
-    pla
-    sbc     #1
-    bcs     PHAR
-    tsx
-    dec     $0101,x      
-    bcc     PHAR
-          
-    align2
-P_INC2:     ; 2+
-    sec
-    db      $A9   ; SKIP CODE BYTE
-P_INC:      ; 1+
-    clc
-    pla
-    adc     #1
-    bcc     PHAR
-    tsx
-    inc     $0101,x                
-PHAR:
-    pha
-    jmp     NEX1                        
-          
-    align2
-N_NEG:          ; NEG
-  dw  P_DEC+1
-N_NOT:
-  dw  P_RETCODE+1
-P_NOT:      ; NOT
-    lda     #255
-    pha
-    pha
-P_XOR:      ; XOR
-    pla
-    tsx
-    inx
-    inx
-    eor     $0100,x                 
-    sta     $0100,x                 
-    pla
-    eor     $0101,x                 
-    sta     $0101,x                 
-    jmp     NEX1                      
-
-    align2
-P_PUSH:     ; PUSH
-    pla                             ; lo
-    tay
-    pla                             ; hi
-    jsr     RPUSH
-    jmp     NEX
-
-
-
-    align2
-P_DOES2:    ; (DZ2
-    jsr   RINC2
-    nop                 ; FIX: 3 байта JSR + 1 = четно, без запълване от ALIGN
-
-    align2
-P_DOES1:    ; (DZ1
-    jsr   RINC2
-    nop                 ; FIX: 3 байта JSR + 1 = четно, без запълване от ALIGN
-
-    align2
-P_DOES:     ; (DZ
-P_POP:      ; POP
-    jsr     RPOP
-    jmp     PHAY
-
-    align2
-N_2DUP:
-    dw  P_OVER+1, P_RETCODE+1
-P_OVER:     ; OVER
-    tsx
-    inx
-    inx
-    db      $A9   ; SKIP CODE BYTE
-
-    align2
-P_DUP:      ; DUP
-    tsx
-    inx
-    ldy     $0100,x 
-    lda     $0101,x
-    jmp     PHAY
-
-    align2
-P_NIP:      ; NIP
-    pla                             ; lo
-    tay
-    pla                             ; hi
-    tax
-    pla                             
-    pla 
-_PHXY:                            
-    txa   
-    jmp     PHAY
-
-    align2
-P_WBB:      ; W>BB ( W -- BLO BHI)  256/MOD
-    pla
-    tay
-    pla
-    tax
-    lda   #0
-    pha
-    tya   
-    pha
-_PH0X:
-    lda   #0
-_PHAX:                            
-    pha
-    txa
-    pha
-    jmp     NEX
-
-    align2
 P_CRSTM:       ; C!R-
     ldx     RSP_X
     jsr     DECR
@@ -547,43 +1064,6 @@ _CDROP:
     pla                             
     jmp     NEX
 
-
-    align2
-P_I:      ; I
-    ldx     RSP_X
-    jmp     _ZPUSH
-
-    align2
-P_K:      ; K
-    ldx     RSP_X
-    inx     
-    inx     
-    bmi     P_J2
-    ldx     #128
-    bmi     P_J2
-
-    align2
-P_J:      ; J
-    ldx     RSP_X
-P_J2:
-    inx     
-    inx     
-    bmi     _ZPUSH
-    ldx     #128
-_ZPUSH:
-    lda     1,x                     ; 2nd element hi
-    ldy     0,x                     ; 2nd element lo
-    jmp     PHAY
-
-    align2
-P_ALD:            ; A@
-    ldx     #AR_LO
-    bne     _ZPUSH
-
-    align2
-P_AFETCHP:        ; @A+
-    ldx   #AR_LO
-    jmp   _FETCHP
 
     align2
 P_RFETCHP:        ; @R+
@@ -687,131 +1167,6 @@ P_XA:               ; XA ( AR R: B  -- B R: A )
     sty     AR_HI
     sta     1,x
     jmp     NEX
-
-    align2
-P_NAND:             ; NAND
-    pla
-    tsx
-    inx
-    inx
-    and     $0100,x                 ; NXT_LO
-    eor     #$FF                    ; NAND lo
-    sta     $0100,x                 ; TOP_LO = sum lo
-    pla
-    and     $0101,x                 ; NXT_HI
-    eor     #$FF                    ; NAND HI
-    sta     $0101,x                 ; NXT_HI
-    jmp     NEX
-
-    align2
-P_P2DIV:          ; +2/    (A B -- (A+B) (CARRY:(A+B) SHR 1)  )
-    pla
-    tsx
-    inx
-    inx
-    clc
-    adc     $0100,x                 ; NXT_LO
-    sta     $0100,x                 ; TOP_LO = sum lo
-    tay
-    pla
-    adc     $0101,x                 ; NXT_HI
-    sta     $0101,x                 ; NXT_HI
-    ror a                            ; TOP_HI
-    pha
-    tya
-    ror a                           ; TOP_LO
-    pha
-    jmp     NEX
-
-    align2
-P_UMMUL:          ; (UM*
-    jsr   _GETW ; TOP  Е В SRC
-    tsx
-    inx
-    ldy   #16
-_MULLP:
-    lda     $0100,x                 ; NXT_LO         
-    lsr a
-    bcc     PMUL_SHIFT              ; C=0 -> NXT was even -> skip add
-    clc
-    lda     SRC_LO                  ; TOP_LO
-    adc     AR_LO
-    sta     SRC_LO
-    lda     SRC_HI                  ; TOP_HI
-    adc     AR_HI
-    sta     SRC_HI
-PMUL_SHIFT:
-    ror     SRC_HI                 ; TOP_HI
-    ror     SRC_LO                 ; TOP_LO
-    ror     $0101,x                 ; NXT_HI 
-    ror     $0100,x                 ; NXT_LO
-    dey
-    bne     _MULLP
-_LDSRC:
-    ldx     #SRC_LO
-    jmp     _ZPUSH
-
-    align2
-P_DEPTH:              ; DEPTH
-    tsx
-    txa
-    eor     #255       ; Коригирано от XOR към EOR
-    lsr a
-    tay
-    lda     #0
-    jmp     PHAY
-
-    align2
-P_UMDIVMOD:     ; (UM/MOD
-    jsr   _GETW ; TOP  Е В SRC,    TSX,    INX
-    tsx
-    inx
-
-    ldy   #16
-_DIVLP:
-    asl     $0100,x                 ; NXT_LO
-    rol     $0101,x                 ; NXT_HI
-    rol     SRC_LO                  ; TOP_LO
-    rol     SRC_HI                  ; TOP_HI 
-    bcs     _DSUB                   ; FIX: 17-ти бит -> остатъкът със сигурност >= AREG
-    lda     SRC_HI                  ; TOP_HI
-    cmp     AR_HI
-    bcc     _1DIV_DONE              ; TOP < AREG -> skip
-    bne     _DSUB
-    lda     SRC_LO                  ; TOP_LO
-    cmp     AR_LO
-    bcc     _1DIV_DONE
-_DSUB:
-    lda     SRC_LO                  ; TOP_LO
-    sec
-    sbc     AR_LO
-    sta     SRC_LO
-    lda     SRC_HI                  ; TOP_HI
-    sbc     AR_HI
-    sta     SRC_HI
-    inc     $0100,x                ; NXT_LO
-_1DIV_DONE:
-    dey
-    bne     _DIVLP
-    jmp     _LDSRC
-
-    align2
-P_SWAP:
-    pla     
-    tay
-    pla
-    tax
-    pla
-    sta     TMP 
-    pla
-    sta     TMP2 
-    txa
-    pha
-    tya
-    pha
-_TMPBACK:
-    ldx     #TMP
-    jmp     _ZPUSH
 
     align2
 P_MEMCPY:      ; CMOVE
@@ -991,7 +1346,7 @@ _GET3W:
     clc
     db      $A9   ; SKIP CODE BYTE
 
-_GETW:            ; FIX: беше "equ $-1" -> сочеше байта $A9, SEC никога не се изпълняваше
+_GETW:           
     sec
     pla
     tay
@@ -1018,43 +1373,6 @@ RETAY:
     pha
     ldx     RSP_X
     rts
-
-
-
-    align2
-N_EQU:      ; =
-    dw  N_SUB, P_RETCODE+1
-P_ZEQ:      ; 0=
-    pla                             ; lo
-    sta     TMP
-    pla                             ; hi
-    ora     TMP                     ; zero test
-    beq     P_MONE
-
-    align2
-P_ZERO:     ; 0
-    sec
-    db      $A9   ; SKIP CODE BYTE
-    
-    align2
-P_MONE:     ; -1
-  clc
-_CARRY_F:   ; CARRY TO FLAG
-    lda     #0
-    sbc     #0
-    pha
-    pha
-    jmp     NEX
-
-    align2
-N_LESS:      ; <
-    dw  N_SUB, P_RETCODE+1
-P_ZLESS:          ; 0<
-    pla                             ; lo
-    pla                             ; hi
-    eor     #$80                    ; FIX: _CARRY_F дава -1 при C=0 -> инвертираме знака
-    asl a
-    jmp     _CARRY_F
 
     align2
 P_PARS:  ; (PARS
@@ -1164,103 +1482,6 @@ _INCDEC:
     sta     (0,x)
     jmp     NEX
 ; =====================================================================
-; ПРОМЕНЛИВИ
-; =====================================================================
-
-    align2           ; FIX: P_INCBYTE е 11 байта -> без това всички думи надолу са на НЕЧЕТЕН адрес
-
-N_XLTIB:      ; (GET/SET METHOD)
-  dw N_LTIB, N_EX
-N_TOLTIB:     ; (SET METHOD)
-  dw N_TOVAL
-N_LTIB:       ; (GET METHOD) ДЪЛЖИНА НА TIB
-  dw N_CNST, $0200   
-
-N_TOETIB:     ; (SET METHOD)
-  dw N_TOVAL
-N_ETIB:       ; (GET METHOD) КРАЙ НА TIB
-  dw N_CNST, $0280   
-
-
-
-N_XDICT:
-  dw N_DICT,N_EX
-N_TODICT:
-  dw N_TOVAL
-N_DICT:     ; НАЧАЛО НА РЕЧНИКА
-  dw N_CNST,$8000
-
-N_XNUMPTR:
-  dw N_NUMPTR,N_EX
-N_TONUMPTR 
-  dw N_TOVAL
-N_NUMPTR 
-  dw N_CNST,FINAL
-
-N_GETCHAR:
-  dw  N_XNUMPTR   ; fall-thru без ; -> направо в C@+
-N_C_P:            ; C@+ 
-  dw  P_PUSH+1, P_CRFETCHP+1, P_POP+1, P_RET+1
-
-N_DEC:          ; DEC
-  dw  N_LIT, 10
-N_TONUMBASE:    ; (SET METHOD)
-  dw  N_TOVAL
-N_NUMBASE:      ; КОНСТАНТА (НАЧАЛНА СТОЙНОСТ 10)
-  dw  N_CNST, 10
-
-N_LLEN:      ;  LLN КОНСТАНТА (НАЧАЛНА СТОЙНОСТ 64)
-  dw  N_CNST, 64
-
-
-N_XDP:      ;  H| ИГРАЕ РОЛЯТА НА ОБВИВКА
-  dw N_DP
-  ; SOME INITIALIZAION ABOVE
-  dw N_EX
-  ; SOME FINALIZAION AFTER
-N_TODP:
-  dw N_TOVAL
-N_DP:         ; H -- КРАЙ НА КОДА
-  dw N_CNST, _END_CODE
-
-N_ERRV:           ; ERRV
-  dw  N_DEFER, N_ERRDOT
-N_ACCEPT:         ; ACCEPT
-  dw  N_DEFER, N_ZACCEPT
-N_OK:             ; OK
-  dw  N_DEFER, N_OKDOT
-
-N_OKDOT:
-  dw  N_CSDOT
-  db  OKE-*-1
-  db  " Ok", 13, 10, "VM: "
-OKE:
-  align2
-  dw  P_RET+1
-  
-N_CLRSCR:         ; CLRSCR
-  dw  N_LIT, 12
-N_EMIT:           ; EMIT
-  dw  N_DEFER, N_VM_EMIT
-N_KEY:            ; KEY
-  dw  N_DEFER, N_VM_KEY
-
-
-    align2
-N_TOFIND:
-  dw  N_SETPOINT        ; (STPNT  - SET METHOD
-N_FOUND:                ; FOUND
-  dw  N_DOPOINT         ; (GTPNT  - GET METHOD
-  dw  0   ; PENDING INITIALIZATION
-
-
-N_TOINIT:
-  dw  N_SETPOINT        ; (STPNT  - SET METHOD
-N_INITED:               ; INITED
-  dw  N_DOPOINT         ; (GTPNT  - GET METHOD
-  dw  N_ONSTART       ; MUST BE INITIALIZATED
-
-; =====================================================================
 ; ДОБАВЕНИ ПРИМИТИВИ 
 ; =====================================================================
 
@@ -1268,33 +1489,22 @@ N_INITED:               ; INITED
 N_COUNT:      ; COUNT
   dw  P_PUSH+1,P_CRFETCHP+1,P_XR+1,P_POP+1,P_RET+1
 
-N_MROT:       ; -ROT
-  dw  N_ROT
-N_ROT:        ; ROT
-  dw  P_PUSH+1,P_SWAP+1,P_POP+1,P_SWAP+1
-N_NOP:            ; NOP
-  dw  P_RET+1
-N_2MUL            ; 2*
-  dw  P_DUP+1
-N_ADD:            ; +
-  dw  P_P2DIV+1
-N_DROP:           ; DROP
-  dw  P_DROPX+1
-
-N_2DIV            ; 2/    -- UNSIGNED
+N_2DIV:            ; 2/    -- UNSIGNED:
   dw  P_ZERO+1
 N_AVG:            ; AVG
   dw  P_P2DIV+1, P_NIP+1, P_RET+1     ; FIX: P_RET -> P_RET+1
 
+N_LARY:           ; (LARY PRIMITIVE  WORD ARRAY (  INDEX -- ADDRESS )
+  dw  P_2MUL
 N_WARY:           ; (WARY PRIMITIVE  WORD ARRAY (  INDEX -- ADDRESS )
-  dw  N_2MUL
+  dw  P_2MUL
 N_BARY:           ; (BARY PRIMITIVE  BYTE ARRAY (  INDEX -- ADDRESS )
-  dw  P_POP+1,P_JMP+1,N_ADD
+  dw  P_POP+1, P_JMP+1, N_ADD
 
 N_SKIP?:          ; SKIP?
   dw  N_DZIF, N_NOP, P_RFETCHP+1 
-N_DROP2:          ; 2DROP
-  dw  P_NAND+1,P_DROPX+1
+N_2DROP:          ; 2DROP
+  dw  P_AND+1,P_DROPX+1
 
 N_TIMES:          ; TIMES ( XT-ADR (ЧЕТЕН)  CNT -- )  -  ИЗПЪЛНЯВА XT  CNT ПЪТИ
 	dw P_PUSH+1,P_XR+1
@@ -1327,33 +1537,6 @@ N_MULAN:     ; -- A* ( U B -- U*A B )
 N_MULA:     ; A* ( U -- A*U )
   dw  P_ZERO+1,P_UMMUL+1,P_DROPX+1
 
-;-------------------------------------------------
-; COMPILING
-;-------------------------------------------------
-  
-N_DZCOM:       ; (;@,
-  dw  P_DOES+1
-N__COMMA:       ; @,
-  dw  N_FETCH
-N_COMMA:      ; ,
-  dw  N_XDP
-N_STP:        ; !+
-  dw  P_PUSH+1,P_RSTOREP+1,P_POP+1,P_RET+1
-N_COMPILE:      ; COMPILE
-  dw  P_RFETCHP+1, P_JMP+1, N_COMMA
-
-N_DZCOMB:       ; (;@C,
-  dw  P_DOES+1
-N__COMMAB:      ; @C,
-  dw  N_FETCH
-N_COMMAB:      ; C,
-  dw  N_XDP
-N_STPB:        ; C!+
-  dw  P_PUSH+1,P_CRSTOREP+1,P_POP+1,P_RET+1
-
-N_ALLOT:      ; ALLOT
-  dw  N_XDP, N_ADD, P_RET+1
-
 ; =====================================================================
 ; ПРЕВОД НА ДУМАТА EVAL
 ; : EVAL DUP TO LTIB + TO ETIB BEGIN TOKEN  (IF DROP FOUND OPER @EXEC AGAIN ;
@@ -1381,12 +1564,8 @@ N_COLON:      ; : - START OF WORD DEFINITION
 N_RPAR:       ; >,  - COMPILER  (END OF INTERPRETATION)
   dw  N_TOFIND  ; 
 N_FINDC:      ; -- ( S T -- A 1 // S 2 / A 3 ) търсим думата в речника
-  dw  N_FINDCZ, N_SKIP?, P_RET+1,  N_FINDZ1   ; FIX: N_NOP -> P_RET+1 (ИЗХОД ПРИ НАМЕРЕНО "ИМЕ`")
-N_2P:
-  dw  N__ADDRET,2
-
-N_FINDCZ:    ; --  ( LSTR @AFTER(DICT) )
-  dw  P_DUP+1, P_PUSH+1, P_INCBYTE+1, N_FINDZ1, P_DECBYTE+1, P_RDROPX+1
+  dw  P_DUP+1, P_PUSH+1, P_INCBYTE+1, N_FINDZ1, P_DECBYTE+1, P_RDROP+1
+  dw  N_FINDCZ, N_SKIP?, P_RET+1, N_FINDZ1, P_INC2, P_RET+1
 
 N_STR:    ; STR   ( A -- A+2 W)
   dw  P_PUSH+1, P_RFETCHP+1, P_XR+1, P_POP+1, P_RET+1
@@ -1551,7 +1730,9 @@ N_ABORT_Q:      ; (A? ABORT? ( num -- ) ; 0 - не е грешка
 
 N_ERRDT:        ;
   dw P_SKIPSTR+1, P_SWAP+1
-  dw P_IF+1, N_DROP, N_ERRV, P_INIT+1   ; ABORT
+  dw P_IF+1, N_DROP, N_ERRV
+N_ABORT:
+  dw P_INIT+1   ; ABORT
 
 N_ERRDOT:       ; 
   dw  N_DP, N_IDOT, N_IDOT, P_RET+1
@@ -1561,7 +1742,7 @@ N_CREATE:       ; CREATE
 N_CODECOM:      ; =M,   MAKE NAME & COMPILE 1 METHOD / 
   dw  N_RHOOK, N_COMMA
 N_DPENTRY:      ; =H
-  dw N_DP
+  dw N_HERE
 N_ENTRY:        ; =: ( xt -- ) ; PUSH ENTRY TO DICTIONARY
   dw N_TOKEN?, P_SWAP+1, N_XTDICT   ; PUSH TOKEN
 N_PUSHSTR:      ; L">T  ( lstr -- )     
@@ -1665,16 +1846,21 @@ P_INIT:               ; (ABORT
     dex
     stx     RSP_X     ; = 254 (RSP_X ЧЕТНО 128..254) return stack (grows down / CIRCULAR)
 
-    jsr     TO4TH  
-    dw  N_LPAR    ; TO INTERPRET
-    dw  N_DEC  ; BASE := 10
+    jsr TO4TH  
+    dw  INITER
 _MAIN:
     dw  N_INITED    ; N_ONSTART  / LINEIN
     dw  N_EVAL, N_OK, P_JMP+1, _MAIN
 
 ; =====================================================================
-; ПРИМЕРЕН FORTH КОД 
+; FORTH КОД - КРАЙ  
 ; =====================================================================
+
+INITER:
+    dw  N_LPAR    ; TO INTERPRET
+    dw  N_SET_ACCEPT  ; THERE IS NO NEED TO CHANCHE EMIT & KEY
+    dw  N_DEC  ; BASE := 10
+    dw  P_RET+1, 0, 0, 0, 0, 0, 0, 0
 
 _END_CODE:
   dw  6
@@ -1682,6 +1868,6 @@ _END_CODE:
   dw  N_ENTRY
   db  0
 
-;FINAL:
-;  dw 0
-  INCLUDE 65DICT.inc
+FINAL:
+  dw 0
+;  INCLUDE 65DICT.inc
