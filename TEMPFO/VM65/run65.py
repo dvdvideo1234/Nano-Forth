@@ -2,7 +2,9 @@
 """V56502 (Micro-Forth VM) под py65.   pip install py65
 Употреба:  py run65.py 65TOKEN.bin
 Прихваща: $F000 = BEMIT (Y = знак), $F004 = BKEY (връща Y = знак, A <> 0),
-          $F008 = BINC  (A:Y = адрес на низ с дължина = име на файл; INCLUDE).
+          $F008 = BINCLUDE (A:Y = адрес на низ с дължина = име на файл; INCLUDE),
+          $F00C = BACCEPT  (A:Y = MAXLEN; (и $F00A); ред от включения файл в $0200, връща
+                  дължината или -1 ($FFFF) когато файлът(овете) свърши).
 След всеки изпълнен ред (когато VM-ът стигне до _MAIN) показва последните 3
 елемента на двата стека: D = данни (хардуерен стек), R = връщания ($80..$FF).
 Най-десният елемент е върхът (TOS). Ctrl-C (при четене на клавиш) = изход.
@@ -63,7 +65,18 @@ mpu.pc = BASE
 
 # Адресите се вадят от самия бинарен файл (не се сменят ръчно при прекомпилиране):
 P_INIT = mem[BASE + 1] | (mem[BASE + 2] << 8)       # jmp P_INIT в $0800
-MAIN = P_INIT + 18      # _MAIN: 11 B код + JSR(3) + dw N_LPAR + dw N_DEC
+
+def find_main():
+    """_MAIN е целта на скока в края на главния цикъл (dw P_JMP+1, _MAIN) след JSR TO4TH."""
+    first = P_INIT + 14                                  # след cld..stx RSP_X (11 B) и JSR (3 B)
+    for x in range(first, first + 80, 2):
+        t = mem[x + 2] | (mem[x + 3] << 8)
+        if first <= t < x and x - t <= 16 and t % 2 == 0:
+            return t
+    return P_INIT + 16                                   # резервен вариант
+
+
+MAIN = find_main()
 NEX1 = BASE + data.find(bytes([0xA4, PCY, 0xB1, PC_LO])) + 2   # ldy PCY; NEX1: lda (PC_LO),y
 
 # ---- INCLUDE ----
@@ -114,7 +127,7 @@ def do_include(name):
         body = text.rstrip()               # без празни знаци в края (иначе LF след последния CR)
         chars = [ord(ch) & 0xFF for ch in body] + [13]   # последният ред да се завърши
         inc_buf[0:0] = chars
-        inc_info.append((name, text.count("\n") + 1))
+        inc_info.append((name, len(body.split("\n"))))
         return
     lines, long_tok = prep_forth(text)
     if long_tok:
@@ -122,6 +135,31 @@ def do_include(name):
     chars = [ord(ch) & 0xFF for ln in lines for ch in ln + "\r"]
     inc_buf[0:0] = chars                   # вложен INCLUDE: вмъква се отпред
     inc_info.append((name, len(lines)))
+
+
+def finish_include():
+    """Опашката се изпразни: резюме и край на скрития изход."""
+    del held[:]
+    for name, n in inc_info:
+        out("[INCLUDE %s: %d реда]\r\n" % (name, n))
+    del inc_info[:]
+
+
+def take_line():
+    """Един ред от включения файл за BACCEPT (управляващите знаци стават интервали)."""
+    if not inc_buf:
+        return None
+    line = []
+    while inc_buf:
+        ch = inc_buf.pop(0)
+        if ch == 13:
+            break
+        if ch == 10:
+            continue
+        line.append(32 if ch < 32 else ch)
+    if not inc_buf:
+        finish_include()
+    return line
 
 
 def emit(ch):
@@ -178,10 +216,7 @@ while True:
         if inc_buf:                        # знак от включен файл
             code = inc_buf.pop(0)
             if not inc_buf:                # последният знак: край на INCLUDE
-                del held[:]
-                for name, n in inc_info:
-                    out("[INCLUDE %s: %d реда]\r\n" % (name, n))
-                del inc_info[:]
+                finish_include()
             mpu.y, mpu.a = code, 1
             rts()
             continue
@@ -194,7 +229,18 @@ while True:
             out("\r\n")                    # ехо на Enter (програмата не го праща)
         mpu.y, mpu.a = code, 1
         rts()
-    elif pc == 0xF008:                     # BINC: INCLUDE име
+    elif pc in (0xF00A, 0xF00C):           # BACCEPT ( MAXLEN -- NEWLEN ): ред от include във $0200
+        maxlen = min((mpu.a << 8) | mpu.y, 0x100)
+        line = take_line()
+        if line is None:
+            mpu.a, mpu.y = 0xFF, 0xFF          # -1: край на включването
+        else:
+            line = line[:maxlen]
+            for i, ch in enumerate(line):
+                mem[0x200 + i] = ch
+            mpu.a, mpu.y = (len(line) >> 8) & 0xFF, len(line) & 0xFF
+        rts()
+    elif pc == 0xF008:                     # BINCLUDE: INCLUDE име
         addr = (mpu.a << 8) | mpu.y
         n = mem[addr]
         do_include(bytes(mem[addr + 1:addr + 1 + n]).decode("latin-1"))

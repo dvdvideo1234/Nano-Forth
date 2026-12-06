@@ -70,9 +70,12 @@ def parse_labels(asm_text):
 def name_from_comment(comment):
     if not comment:
         return None, "няма коментар"
-    tok = comment.split()[0]
+    parts = comment.split()
+    tok = parts[0]
     if any(ord(c) > 127 for c in tok):
         return None, "описание (не-ASCII)"
+    if tok == "(" and len(parts) == 1:
+        return "(", ""                      # самата дума ( - коментарът е само "("
     if tok == "(" or tok.startswith("--"):
         return None, "стек-коментар"
     if tok in ("(GET", "(SET", "(GET/SET"):
