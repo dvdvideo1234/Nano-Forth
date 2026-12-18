@@ -256,7 +256,7 @@ class X:
         s.close()
     def colon(s,name,mtd=None):
         w=s.define(name,mtd=mtd) if name is not None else None; s.curw=w; s.ctl=[]; usesrs=False
-        RSTOK={'R>','>R','R@','I','J','K','XR','XA','EX','RDROP','R2DROP','RSKIP','R2SKIP','EXIT','@R+','!R+','R-','RECURSE','DO','LOOP',"[']"}
+        RSTOK={'R>','>R','R@','I','J','K','XR','XA','EX','RDROP','R2DROP','RSKIP','R2SKIP','EXIT','@R+','!R+','R-','RECURSE','DO','LOOP','+LOOP','(IDO)',"[']"}
         while True:
             k,t=s.toks[s.p]; s.p+=1
             if k=='T' and t.upper() in RSTOK: usesrs=True
@@ -337,8 +337,9 @@ class X:
             elif T=='AGAIN': s.back(s.ctl.pop(),0x0000)
             elif T=='WHILE': a=s.mark(0x4000); b=s.ctl.pop(); s.ctl.append(a); s.ctl.append(b)
             elif T=='REPEAT': b=s.ctl.pop(); s.back(b,0x0000); s.resolve(s.ctl.pop())
-            elif T=='DO': s.inl(s.words['(DO)']); s.close(); s.ctl.append(s.here)
-            elif T=='LOOP': s.call(s.words['(LOOP)'].xt); s.back(s.ctl.pop(),0x4000)
+            elif T=='DO': s.inl(s.words['(DO)']); s.close(); s.ctl.append(s.here); s.inl(s.words['(LP)'])
+            elif T in ('LOOP','+LOOP'):            # (LOOP) / (+LOOP), IF- назад към (LP), на изхода R2DROP
+                s.inl(s.words['(LOOP)' if T=='LOOP' else '(+LOOP']); s.back(s.ctl.pop(),0x8000); s.inl(s.words['R2DROP'])
             elif T=="[']":
                 nm=s.nxt().upper(); s.lit(s.words[nm].xt)
             elif T in s.equ: s.lit(s.equ[T])

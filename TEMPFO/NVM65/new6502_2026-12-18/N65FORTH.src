@@ -141,7 +141,14 @@ phay:
 nibdone:
   ldx   nibi
   dex
+  beq   nib_s0    ; слот 0: празен ли е?
   bpl   nibdispatch
+  bmi   next
+nib_s0:
+  lda   cl_lo
+  and   #15
+  beq   next      ; нибъл 0 в слот 0 = край на клетката
+  jmp   nibdispatch
 
 next:
   ldy  pc_y         ; 4
@@ -375,6 +382,23 @@ n_if:
 n_jmp:
   ldx   nibi      ; nibnum is in x
   beq   n_skip    ; if nibnum=0
+  cpx   #2        ; полето е 0 -> следващата клетка (запълване)
+  bcc   nj_k1
+  beq   nj_k2
+  lda   cl_hi
+  and   #$0f
+  ora   cl_lo
+  beq   n_skip
+  bne   nj_go
+nj_k2:
+  lda   cl_lo
+  beq   n_skip
+  bne   nj_go
+nj_k1:
+  lda   cl_lo
+  and   #$0f
+  beq   n_skip
+nj_go:
   jsr   rel_ofst  ; in x:a
   clc
   adc   pc_y
