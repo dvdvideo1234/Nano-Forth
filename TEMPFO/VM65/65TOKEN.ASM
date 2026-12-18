@@ -29,13 +29,23 @@ align2      macro
   endif
   endm
 
-CLSTR       macro   str
+
+ANAME       macro   str     ; НЕ ПОДРАВНЯВА
 local   s_beg, s_end
   db  s_end-s_beg
 s_beg:
   db   str
 s_end:
+  endm
+
+CLSTR       macro   str     ; ПОДРАВНЯВА
+  ANAME     str
   align2
+  endm
+
+AENTRY   macro   STR, TOKEN    ; НЕ ПОДРАВНЯВА
+  ANAME STR
+  dw    TOKEN
   endm
 
 skip1       macro
@@ -204,6 +214,47 @@ N_INITED:         ; INITED
   dw  N_ONSTART   ; MUST BE INITIALIZATED
 
 ;------------------ COMPILER ------------------------------------
+; WORD   MEANING   ACTION     REMARK ONLY FOR N_
+; AT     2MTHD      \
+; TO     1MTHD       >  FINDS & EXECUTES METHODS OF SOME WORD
+; X'     0MTHD      / 
+;    PFA DATA   
+
+; AT`    2MTHD      \
+; TO`    1MTHD       >  FINDS & COMPILES METHODS OF SOME WORD
+; X,`    0MTHD      /   
+;    PFA DATA   
+
+; : '  TOKEN? FIND DROP @ ;
+N_TICKN:
+  dw  N_RHOOK, N_PRIMITIVE?
+N_TICK:
+  dw  N_RHOOK, N_FETCH
+N_TICKZ:
+  dw  N_TOKEN?, N_FIND, N_ABORT_QZ, P_RET+1
+
+N_X0:   ; X'    - EXECUTES NEXT WORD
+  dw  N_TICK, P_JMP+1, DO_EXEC
+N_TO:   ; TO    - EXECUTES NEXT WORD 1MTHD
+  dw  N_FINDEX, -2
+N_AT:   ; AT    - EXECUTES NEXT WORD 2MTHD
+  dw  N_FINDEX, -4
+
+    align2
+N_FINDEX:       ; (?X  - FINDEX METHOD
+  dw P_RFETCHP+1,P_RDROP+1
+  dw  N_TICKN, N_ADD, P_JMP+1, DO_EXEC
+
+N_X0C:   ; X,`    - COMPILES NEXT WORD
+  dw  N_TICK, N_COMMA, P_RET+1
+N_TOC:   ; TO`    - COMPILES NEXT WORD 1MTHD
+  dw  N_FINDCOM, -2
+N_ATC:   ; AT`    - COMPILES NEXT WORD 2MTHD
+  dw  N_FINDCOM, -4
+
+N_FINDCOM:       ; (?X  - N_FINDCOM METHOD
+  dw P_RFETCHP+1,P_RDROP+1    ; FETCH METHOD OFFSET
+  dw  N_TICKN, N_ADD, N_COMMA, P_RET+1
 
 N_QUAN:         ; QUAN
   dw  N_COMPILE, N_VAR2
@@ -271,12 +322,8 @@ N_UNTIL:             ; UNTIL`
   dw  N_COMPIF, P_IF+1, N_COMMA
  
 ; : ?ERR  IF (ABORT THEN ;
-N_?ERR:
+N_?ERR:     ; ?ERR 
   dw  N_ZIF, N_ABORT, P_RET+1
-
-; : '  TOKEN? FIND DROP @ ;
-N_TICK:
-  dw  N_TOKEN?, N_FIND, N_ABORT_QZ, P_JMP+1, N_FETCH
 
 ;---------------------- REFISTERS -----------------------------
 
@@ -532,17 +579,20 @@ P_ULESS:             ; U< ( a b | f)
     jmp     _CARRY_F
 
     align2
-P_LESS?:             ; (<? ( a b | a b f)  USED FOR MIN,MAX
+P_LESS?:             ; (<? ( a b | a b f)  USED FOR MIN,MAX  - СЪС ЗНАК
     tsx
     jsr   DO_SUB
-    jmp     _CARRY_F
+    jmp   _SLESS     ; JMP не пипа флаговете
 
     align2
-P_LESS:     ; <
+P_LESS:     ; <  ( a b | f )  - СЪС ЗНАК
     tsx
     jsr   DO_SUB
-    txs
-    skip2
+    txs              ; TXS не пипа флаговете
+_SLESS:
+    bvc   _ZLESS     ; без препълване знакът на A е верен
+    eor   #$80       ; при препълване знакът е обърнат
+    bvs   _ZLESS     ; винаги (EOR не пипа V)
 
     align2
 P_ZLESS:    ; 0<
@@ -1025,7 +1075,9 @@ P_TOCODE:       ; (F>  - СЛЕД  НЕГО - fall-thru  валиден машинен код за примитив
 N_DFR:        ; (DFR ; fall-thru 
   dw  P_DOES+1
 N__EXEC:        ; @EXEC
-  dw  N_FETCH,P_RETCODE+1   ; fall-thru 
+  dw  N_FETCH
+DO_EXEC:
+  dw  P_RETCODE+1   ; fall-thru 
 
     align2
 P_EXEC:         ; EXEC
@@ -1039,6 +1091,7 @@ P_EXEC:         ; EXEC
 ; MAIN
 ;----------------------------------------------------
 
+    align2
 N_MPLUS:         ; M+    ( A B / A+B CARRY )   LIKE EFORTH
     dw    P_P2DIV+1, P_ZLESS+1, P_RETCODE+1
 
@@ -1127,7 +1180,7 @@ P_MIF:          ; (-IF
     jmp     P_JMP
 
     align2
-N_DZIF:
+N_DZIF:           ; (DUP0IF
     dw      P_DUP+1
 N_ZIF:            ; (0IF
     dw      P_ZEQ+1, P_RETCODE+1
@@ -1150,7 +1203,7 @@ P_JMP:            ; (BR
 
     align2
 N_DO:               ; (DO+  ( LIMIT START -- )
-  dw P_OVER+1, P_DEC+1, P_XR+1, P_PUSH+1, P_SUB, P_RETCODE+1
+  dw P_OVER+1, P_DEC+1, P_XR+1, P_PUSH+1, P_SUB+1, P_RETCODE+1
   
 P_FOR:              ; (FOR ( COUNT -- ) (СЛЕДВАНО ОТ ЧЕТЕН АДРЕС)
     pla                             ; lo
@@ -1504,11 +1557,11 @@ _SKIP_END:
     pha                     ; Пазим началото HI
     lda     AR_LO
     pha                     ; Пазим началото LO
-    ; НАТРУПАНА ДЪЛЖИНА В Y
-    ldy   #255
+    lda     #0              ; НАТРУПАНА ДЪЛЖИНА В TMP:TMP2 (16 БИТА)
+    sta     TMP
+    sta     TMP2
 
 _PARS_LOOP:
-    iny                     ; БРОИМ СИМВОЛИТЕ
     lda     LEN_HI
     ora     LEN_LO
     beq     _PARS_FINISH    ; Край на буфера
@@ -1517,19 +1570,22 @@ _PARS_LOOP:
 
     ldx     #AR_LO
     jsr     LDAT
-    cmp     SRC_LO          ; Съвпада ли с разделителя?
-    bne     _PARS_LOOP    ; Да -> край на токена
-;    jsr     DECR
+    cmp     SRC_LO          ; Разделител -> край на токена (консумиран)
+    beq     _PARS_FINISH
+    inc     TMP             ; БРОИМ СИМВОЛИТЕ
+    bne     _PARS_LOOP
+    inc     TMP2
+    bne     _PARS_LOOP      ; винаги
 
 _PARS_FINISH:
     ; 1. Адрес (начало на низа)
     ; 2. Дължина на низа
     ; 3. Оставащи байтове 
 
-    lda   #0
-    pha       ; Второ бутаме Дължината на низа 
-    tya
-    pha
+    lda     TMP2
+    pha                     ; Второ бутаме Дължината на низа  HI
+    lda     TMP
+    pha                     ;                                 LO
 
     ; Трето бутаме Оставащите байтове (LEN_HI, LEN_LO)
 
@@ -1568,7 +1624,7 @@ _m_term:
     sta     (LEN_LO),y   
     jmp     P_LDLEN      ; 4. Връщаме крайния адрес (LEN) обратно на стека ( -- КЪДЕ )
 
-  align 2
+  align2
 P_DECBYTE:
     lda     #254 ; + CARRY = 255 - DEC
     bne _INCDEC
@@ -1616,6 +1672,9 @@ N_XSPC:           ; ;SPC
 N_SPC:            ; SPC
   dw  N_LIT, 32, N_EMIT, P_RET+1
 
+N_CSLIT:          ; ("#
+  dw  P_SKIPSTR+1, P_RET+1
+
 N_CSDOT:          ; (."
   dw  P_SKIPSTR+1, P_SKIP+1
 N_IDOT:           ; ID.
@@ -1655,7 +1714,7 @@ N_FINDC:      ; -- ( S T -- A 1 // S 2 / A 3 ) търсим думата в речника
   dw  P_DUP+1, P_PUSH+1, P_INCBYTE+1, N_FINDZ1, P_DECBYTE+1, P_RDROP+1
   dw  N_SKIP?, P_RET+1, N_FINDZ1, P_SKIP+1
 N_D2P:
-  dw  P_INC2+1, P_RET+1
+  dw  N_DP, P_INC2+1, P_RET+1
 
 N_STR:    ; STR   ( A -- A+2 W)
   dw  P_PUSH+1, P_RFETCHP+1, P_XR+1, P_POP+1, P_RET+1
@@ -1756,7 +1815,7 @@ N_INRANGE: ; -- (<=.<?   - DW DW AFTER
 N_WITHIN:       ; WITHIN ( x lo hi -- flag )
   dw P_OVER+1, P_SUB+1, P_PUSH+1, P_SUB+1, P_POP+1, P_ULESS+1, P_RET+1
 
-    align 2
+    align2
 N_TODIG:        ; >DIG ( char -- num -1 | ch 0 )
     dw  N_DUP_INR, $30, $3A, P_IF+1, _TODIG_ALPHA       
     dw  N_SUBLIT, $30, P_JMP+1, _TODIG_CHECK
@@ -1793,6 +1852,8 @@ N_ERR_DIG:      ; -- ERR_DIG ( -- 0 )
 ;  dw P_POP+1, P_POP+1, P_DUP+1, N_COUNT, N_ADD
 ;  dw P_DUP+1, P_ODD+1, N_ADD, P_PUSH+1, P_PUSH+1, P_XR+1, P_RET+1
 
+N_PRIMITIVE?:   ; ERROR IF ODD - CAN'T  HAVE METHODS
+  dw  P_DUP+1, P_ODD+1, P_SKIP+1
 N_ABORT_QZ:     ; (A?0 ABORT?Z ( num -- ) ; <>0 - грешка
   dw P_ZEQ+1
 N_ABORT_Q:      ; (A? ABORT? ( num -- ) ; 0 - не е грешка
@@ -1803,8 +1864,8 @@ N_ABORT_Q:      ; (A? ABORT? ( num -- ) ; 0 - не е грешка
 N_ERRDT:        ; (R.
   dw P_SKIPSTR+1, P_SWAP+1
   dw P_IF+1, N_DROP, N_ERRV
-N_ABORT:
-  dw P_INIT+1   ; ABORT
+N_ABORT:      ; ABORT
+  dw P_INIT+1
 
 N_ERRDOT:       ; 
   dw  N_D2P, N_IDOT, N_IDOT, P_RET+1
@@ -1833,10 +1894,12 @@ N_STM:        ; !-    ( W A -- A-2 )
 ;  dw P_PUSH+1,P_CRSTM+1,P_POP+1,P_RET+1
   
 N_ONSTART:
-  dw  N_DP, N_STR, N_MEMDICT  ; , N_NUMPTR, N_STR
+  dw  N_DP, N_STR, N_MEMDICT;, P_ZERO+1, P_WBB+1 ; 0 0 EVAL
+  dw  N_TIB, P_ZERO+1
+  dw  N_CSLIT  ; N_CSLIT - PUSH ADR & SKIPSTR
   CLSTR "VOCAB"
   dw  N_RHOOK,N_INCLUDE+4
-  dw  N_TOINIT    
+  dw  N_TOINIT    ; EXECUTES INCLUDE & CONTINUE WITH MAIN LOOP --> EVAL
   dw  N_TIB, N_LLEN, N_ACCEPT, P_RET+1 
 
 ; =====================================================================
@@ -1895,7 +1958,7 @@ _NO_BS:
     ; --- Филтър 31 I < (истина при I > 31) ---
     dw  N_LIT, 31       ; ( NEWLEN 31 )
     dw  P_I+1           ; ( NEWLEN 31 ch )
-    dw  P_ULESS         ; ( NEWLEN (31 < ch) ) -> -1 при ch > 31, 0 при ch <= 31
+    dw  P_ULESS+1       ; ( NEWLEN (31 < ch) ) -> -1 при ch > 31, 0 при ch <= 31
     dw  P_IF+1, _STARTACC0  ; при ch <= 31 -> чисти ch и повтаря
 
     ; --- Запис и ехо на печатаем символ ---
@@ -1909,7 +1972,7 @@ _NO_BS:
 ; : XEP   XR EXECUTE POP ;
 ; : TUCK XEP DUP ;
 
-    align 2
+    align2
 P_INIT:               ; (ABORT
     cld               ; FIX: ADC/SBC изискват двоичен режим
     nop               ; (запазва JSR TO4TH на НЕЧЕТЕН адрес)
@@ -1926,7 +1989,8 @@ _MAIN:
     dw  N_INITED    ; N_ONSTART  / LINEIN
     dw  N_EVAL, N_OK, P_JMP+1, _MAIN
 
-INITER dw  N_LPAR    ; TO INTERPRET
+INITER:
+    dw  N_LPAR    ; TO INTERPRET
     dw  N_SET_ACCEPT  
 ; THERE IS NO NEED TO CHANCHE EMIT & KEY IF INCLUDE WORKS
 ; EMIT & KEY ARE LIKE BIOS INT
@@ -1939,18 +2003,12 @@ INITER dw  N_LPAR    ; TO INTERPRET
 
 _END_CODE: 
   dw  FINAL-_END_CODE-2
-  CLSTR "=:"
+  db  2,"=:"
   dw  N_ENTRY
-  CLSTR "\`"
+  db  2,92,96            ; \`  (92 = \ , 96 = `)
   dw  N_TILEND
-  CLSTR "\"
+  db  1,92               ; \
   dw  N_TILEND
-
-;  CLSTR "INCLUDE"
-;  dw  N_INCLUDE
   db  0
 
 FINAL:
-;  dw 0
-;  INCLUDE 65DICT.inc
-

@@ -19,9 +19,9 @@ RESTORE EQU  $FF3F
         AST  32
 
         JSR  SAVE           ;PRESERVE 6502 REG CONTENTS
-        LDA  >BRTBL         ;COMMON HIGH BYTE FOR OPTBL
+        LDA  #>BRTBL        ;COMMON HIGH BYTE FOR OPTBL
         STA   VECT+1
-        LDA  #4C            ;
+        LDA  #$6C           ; JMP (abs) OPCODE
         STA   VECT-1        ; JMP() CODE
         PLA
         STA  R15L           ;INIT SWEET16 PC
@@ -33,7 +33,7 @@ SW16A   JSR  SW16C          ; INTERPRET AND EXECUTE
 
 SW16C   JSR  GETB           ; INCR SWEET16 PC FOR FETCH
         STA  VECT           ;INDICATE "PRIOR RESULT REG" ZERO
-        AND  $F             ;MASK REG SPECIFICATION
+        AND  #$F            ;MASK REG SPECIFICATION
         ASL                 ;DOUBLE FOR TWO BYTE REGISTERS
         TAX                 ;TO X REG FOR INDEXING
         LSR
@@ -60,7 +60,7 @@ RTN     PLA                 ;POP RETURN ADDRESS
         JMP  (R15L)         ;RETURN TO 6502 CODE VIA PC
 
 SET     STX  R14H           ;INDICATE RESULT
-        LDX   #PC
+        LDX   #R15L         ; PC = R15
         JSR   LDDAT2        ;LOAD INDIRECT (PC)
         LDX  R14H           ;INDICATE RESULT
 STZ     STY  R0L,X          ;MOVE TO RX
@@ -78,6 +78,7 @@ INR2    RTS
 
 ; THIS TABLE MUST BE ON START OF THE PAGE  (xx00h)
                      
+        ORG  $F700          ;PAGE START: JMP (VECT) CHANGES ONLY THE LOW BYTE
 BRTBL: 
       DW    RTN          ;0  
       DW    BR           ;1
@@ -130,11 +131,11 @@ STAT    LDA  R0L
 STAT2   STA  (R0L,X)        ;STORE BYTE INDIRECT
         JMP  INRZ  
          
-LDAT    LDY  $0             ;ZERO HIGH ORDER R0 BYTE
+LDAT    LDY  #$0            ;ZERO HIGH ORDER R0 BYTE
 LDATZ   JSR  LDAT2          ;LOAD INDIRECT (RX)
         JMP  STYA           ;TO R0
 
-POP     LDY  $0             ;HIGH ORDER BYTE = 0
+POP     LDY  #$0            ;HIGH ORDER BYTE = 0
 POP2    JSR  DCRZ           ;DECR RX  ;LOW ORDER BYTE
         LDA  (R0L,X) 
 STYA    STA  R0L            ;TO R0
@@ -165,7 +166,7 @@ DCRZ    LDA  R0L,X
 DCR2    DEC  R0L,X
         RTS
 
-SUB     LDY  $0             ;RESULT TO R0
+SUB     LDY  #$0            ;RESULT TO R0
 CPR     SEC                 ;NOTE Y REG = 13*2 FOR CPR
         LDA  R0L
         SBC  R0L,X
@@ -174,7 +175,7 @@ CPR     SEC                 ;NOTE Y REG = 13*2 FOR CPR
         SBC  R0H,X
 SUB2    STA  R0H,Y
         TYA                 ;LAST RESULT REG*2
-        ADC  $0             ;CARRY TO LSB
+        ADC  #$0            ;CARRY TO LSB
         STA  R14H
         RTS
 
@@ -183,7 +184,7 @@ ADD     LDA  R0L
         STA  R0L            ;R0+RX TO R0
         LDA  R0H
         ADC  R0H,X
-        LDY  $0             ;R0 FOR RESULT
+        LDY  #$0            ;R0 FOR RESULT
         BEQ  SUB2           ;FINISH ADD
 
 BS      JSR  DCRZ         ;PUSH LOW PC BYTE VIA R12
@@ -195,7 +196,6 @@ BS      JSR  DCRZ         ;PUSH LOW PC BYTE VIA R12
         CLC
         BCC   BR1
 BNC     BCS  BNC2           ;NO CARRY TEST
-BR1:
 BR      CLC
 BR1     JSR   GETBZ         ;DISPLACEMENT BYTE
         ORA   #0
@@ -208,7 +208,7 @@ BR2     ADC  R15L           ;ADD TO PC
         STA  R15H
         RTS
 
-GETB    LDY  $0             ; 2  
+GETB    LDY  #$0            ; 2  
 GETBZ   LDA  (R15L),Y       ; 5  FETCH BYTE
 BNC2:
 INCR15  INC  R15L           ; 5  
@@ -219,13 +219,13 @@ GETBZ2  RTS
 BP      ASL                 ;DOUBLE RESULT-REG INDEX
         TAX                 ;TO X REG FOR INDEXING
         LDA  R0H,X          ;TEST FOR PLUS
-        JMP   INVERTH
+        ASL                 ;C = SIGN, BNC BRANCHES IF PLUS
+        JMP  BNC
 
 BM      ASL                 ;DOUBLE RESULT-REG INDEX
         TAX
         LDA  R0H,X          ;TEST FOR MINUS
-        ASL
-        JMP  BNC
+        JMP  INVERTH        ;C = NOT SIGN, BNC BRANCHES IF MINUS
 
 BZ      ASL                 ;DOUBLE RESULT-REG INDEX
         TAX
@@ -251,7 +251,7 @@ BM1     ASL                 ;DOUBLE RESULT-REG INDEX
         TAX
         LDA  R0L,X          ;CHECK BOTH BYTES
         AND  R0H,X          ;FOR $FF (MINUS 1)
-        EOR  $FF
+        EOR  #$FF
         CMP  #1
         JMP  BNC
 
@@ -259,11 +259,12 @@ BNM1    ASL                 ;DOUBLE RESULT-REG INDEX
         TAX
         LDA  R0L,X
         AND  R0H,X          ;CHECK BOTH BYTES FOR NO $FF
-        EOR  $FF
+        EOR  #$FF
         JMP  BM1Z
 
-RS      LDX  $18            ;12*2 FOR R12 AS STACK POINTER
+RS      LDX  #$18           ;12*2 FOR R12 AS STACK POINTER
         JSR  LDDAT2         ;DECR STACK POINTER
         STA  R15H
         STY  R15L
+        JMP  INCR15         ;SKIP THE DISPLACEMENT BYTE PUSHED BY BS
 NUL     RTS
