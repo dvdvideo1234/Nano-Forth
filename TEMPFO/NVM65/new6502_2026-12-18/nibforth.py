@@ -2,10 +2,10 @@
 # -*- coding: cp1251 -*-
 # nibforth.py - cross compiler: Forth source -> NVM image (16 nibble ops, 4 per 16-bit cell)
 import re, sys
-OPN = dict(QJMP=0,QP2D=1,QDROP=2,QNND=3,QIF=4,QXOR=5,QDUP=6,QPOP=7,QIFM=8,QRSTP=9,QPSH=10,QRLDP=11,QRET=12,QXR=13,Q1P=14,QRDROP=15)
+OPN = dict(QJMP=0,QP2D=1,QDROP=2,QNND=3,QIF=4,QXOR=5,QDUP=6,QPOP=7,QNXT=8,QRSTP=9,QPSH=10,QRLDP=11,QRET=12,QXR=13,Q1P=14,QRDROP=15)
 OPN.update({'(>':0,'(IF':4,'(IF-':8,'(X':12})   # имената на 0 4 8 12
-EXTN={1:'+2/',2:'DROP',3:'NAND',5:'XOR',6:'DUP',7:'R>',9:'!R+',10:'>R',11:'@R+',13:'XR',14:'1+',15:'RDROP',16:'(PARS)',17:'(MEM=',18:'CMOVE>',19:'CMOVE',20:'A@',21:'A!',22:'EX',23:'U<',24:'(FIND)',25:'C!R-',26:'K',27:'C!R+',28:'C@R+',29:'+*',30:'!R-',31:'-/'}   # външните имена на останалите опкоди
-EXT = {'QPARS':0,'QCMP':1,'QCMOVEU':2,'QCMOVE':3,'QA@':4,'QA!':5,'QEX':6,'QU<':7,'QFIND':8,'QC!R-':9,'QK':10,'QC!R+':11,'QC@R+':12,'Q+*':13,'Q!R-':14,'Q-/':15}
+EXTN={1:'+2/',2:'DROP',3:'NAND',5:'XOR',6:'DUP',7:'R>',9:'!R+',10:'>R',11:'@R+',13:'XR',14:'1+',15:'RDROP',16:'(PARS)',17:'(MEM=',18:'CMOVE>',19:'CMOVE',20:'A@',21:'A!',22:'EX',23:'U<',24:'(FIND)',25:'1-',26:'K',27:'C!R+',28:'C@R+',29:'+*',30:'R2@',31:'-/'}   # външните имена на останалите опкоди
+EXT = {'QPARS':0,'QCMP':1,'QCMOVEU':2,'QCMOVE':3,'QA@':4,'QA!':5,'QEX':6,'QU<':7,'QFIND':8,'Q1-':9,'QK':10,'QC!R+':11,'QC@R+':12,'Q+*':13,'QR2@':14,'Q-/':15}
 SHORTLIT = True
 NAMEMAX = 7      # имената в речника: до 7 знака; непосредствените: до 6 + "`"
 RETCELL=0xC001
@@ -60,8 +60,7 @@ class X:
     def lit(s,v):
         v&=0xffff
         if v==0: s.op(6); s.op(6); s.op(5); return          # 0 = DUP DUP XOR (3 нибъла, клетката остава отворена)
-        if v==0xffff and (s.cur is None or s.slot==3):        # -1 на границата: DUP DUP XOR 1- = точно 1 клетка
-            s.op(6); s.op(6); s.op(5); s.op(8); return
+        if v==0xffff: s.op(6); s.op(6); s.op(5); s.op(6); s.op(3); return   # -1 = DUP DUP XOR DUP NAND (както LIT, в kernel-а)
         if s.shortlit(v): return
         s.call(s.words['LIT'].xt); s.comma(v)
     # ---- headers
@@ -308,15 +307,15 @@ class X:
             if T=='EXIT': s.op(12)
             elif T=='RECURSE': s.call(w.xt)
             elif T=='IF': s.ctl.append(s.mark(0x4000))
-            elif T=='-IF': s.op(14); s.ctl.append(s.mark(0x8000))   # 1+ IF- : блокът е при x < 0, x остава
+            elif T=='-IF': s.op(6); s.call(s.words['0<'].xt); s.ctl.append(s.mark(0x4000))   # DUP 0< IF : блокът е при x < 0, x остава
             elif T=='ELSE':
                 a=s.mark(0x0000); s.resolve(s.ctl.pop()); s.ctl.append(a)
             elif T=='THEN': s.resolve(s.ctl.pop())
             elif T in ('CALL','CALL`'): s.close(); s.ctl.append(s.here); s.comma(0)   # извикване напред, THEN го разрешава
             elif T=='BEGIN': s.close(); s.ctl.append(s.here)
-            elif T=='FOR-':
-                a=s.mark(0x0000); s.ctl.append(s.here); s.ctl.append(a)
-            elif T=='NEXT-': s.resolve(s.ctl.pop()); s.back(s.ctl.pop(),0x8000)
+            elif T=='FOR-':                         # N FOR- .. NEXT- : броячът е върхът на R (NEXT), точно N пъти
+                s.op(10); a=s.mark(0x0000); s.ctl.append(s.here); s.ctl.append(a)
+            elif T=='NEXT-': s.resolve(s.ctl.pop()); s.back(s.ctl.pop(),0x8000); s.op(15)   # на изхода RDROP
             elif T in (':`',':') or T in MTDW:   # ':' вътре в дефиниция = нов вход, продължава (както :` в kernel-а)
                 s.close(); nm=s.nxt_tok().upper()
                 if w is not None and not usesrs: s.colons.add(w.name)
@@ -337,9 +336,9 @@ class X:
             elif T=='AGAIN': s.back(s.ctl.pop(),0x0000)
             elif T=='WHILE': a=s.mark(0x4000); b=s.ctl.pop(); s.ctl.append(a); s.ctl.append(b)
             elif T=='REPEAT': b=s.ctl.pop(); s.back(b,0x0000); s.resolve(s.ctl.pop())
-            elif T=='DO': s.inl(s.words['(DO)']); s.close(); s.ctl.append(s.here); s.inl(s.words['(LP)'])
-            elif T in ('LOOP','+LOOP'):            # (LOOP) / (+LOOP), IF- назад към (LP), на изхода R2DROP
-                s.inl(s.words['(LOOP)' if T=='LOOP' else '(+LOOP']); s.back(s.ctl.pop(),0x8000); s.inl(s.words['R2DROP'])
+            elif T=='DO': s.inl(s.words['(DO)']); s.close(); s.ctl.append(s.here)
+            elif T in ('LOOP','+LOOP'):            # (LOOP) / (+LOOP), NEXT назад към тялото, на изхода RDROP RDROP
+                s.inl(s.words['(LOOP)' if T=='LOOP' else '(+LOOP']); s.back(s.ctl.pop(),0x8000); s.op(15); s.op(15)
             elif T=="[']":
                 nm=s.nxt().upper(); s.lit(s.words[nm].xt)
             elif T in s.equ: s.lit(s.equ[T])

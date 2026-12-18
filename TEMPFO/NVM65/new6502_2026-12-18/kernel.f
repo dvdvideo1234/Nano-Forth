@@ -20,24 +20,22 @@ N: R@`    QPOP QDUP QPSH QRET ;
 N: INVERT` QDUP QNND QRET ;
 N: AND`   QNND QDUP QNND ;
 N: +`     QP2D QDROP ;
-N: 1-`    QIFM QRET ;
+N: 1-`    Q1- QRET ;
 N: NEG`   1- INVERT ;
 N: R2DROP` QRDROP QDROP ;   \ ( x -- ) R: ( a -- ) : maха един R и един D елемент (напр. брояча на FOR-)
 N: RSKIP` QRLDP QDROP ;
 N: R2SKIP` QRLDP QRLDP NAND QDROP ;
 N: @`     QPSH QRLDP QPOP QDROP ;
 N: !`     QPSH QRSTP QPOP QDROP ;
-\ DO .. LOOP / +LOOP: на R-стека [c][i]: c = оставащи - 1 (брои надолу с IF-), i = индексът (горе, 1+)
-\   (DO) ( limit start -- c0 ) R: ( -- start ),  c0 = limit + INVERT(start) = limit-start-1
-\   (LP) е началото на тялото (целта на IF-): ( c ) R: ( i -- c i )
-\   (LOOP) ( -- c ) R: ( c i -- i+1 ),  след него IF- назад, на изхода R2DROP
-\   (+LOOP ( n -- c-n+1 ) R: ( c i -- i+n ): IF- продължава при c-n >= 0 (за n > 0)
-\   (IDO) = индексът на най-вътрешния DO (= R@); I (дума) също го дава
-N: (DO)`  QDUP QPSH QDUP QNND QP2D QDROP QRET ;
-N: (LP)`  QXR QPSH QRET ;
-N: (LOOP)` QPOP Q1P QXR QRET ;
-N: (+LOOP` QDUP QXR QPOP QP2D QDROP QXR QDUP QNND QP2D QDROP QDUP QNND Q1P QRET ;
-N: (IDO)` QPOP QDUP QPSH QRET ;
+\ DO .. LOOP / +LOOP: на R-стека [i][c]: i = индексът, c = оставащи - 1 (горе, брои надолу с NEXT)
+\   (DO) ( limit start -- ) R: ( -- start c0 ),  c0 = limit + INVERT(start) = limit-start-1
+\   (LOOP) R: ( i c -- i+1 c ),  след него NEXT назад към тялото, на изхода RDROP RDROP
+\   (+LOOP ( n -- ) R: ( i c -- i+n c-n+1 ): NEXT продължава при c-n >= 0 (за n > 0)
+\   (IDO) = индексът на най-вътрешния DO (= R2@); I (дума) също го дава
+N: (DO)`  QDUP QPSH QDUP QNND QP2D QDROP QPSH QRET ;
+N: (LOOP)` QPOP QXR Q1P QXR QPSH QRET ;
+N: (+LOOP` QPOP QXR QPSH QDUP QXR QPOP QP2D QDROP QXR QPSH QXR QPOP QDUP QNND QP2D QDROP Q1P Q1P QPSH QRET ;
+N: (IDO)` QR2@ QRET ;
 
 \ методи (тип 3 в заглавието + байт MTD = номер на метода): четат данните си от адреса на връщане
 MTD: TOGET @R+ RDROP ;         \ ( -- x )  стойността след извикването
@@ -47,7 +45,7 @@ MTD1: SETPOINT RSKIP R> XR !R+ RDROP ;   \ TO на указател: записва адреса СЛЕД "
 MTD2: ATADR RSKIP RSKIP        \ адресът на данните на дума с 3 метода
 MTD: DOVAR R> ;
 : J K ;   \ K = 3-ти елемент на R; извикана, J дава 2-рия елемент на викащия
-: I J ;   \ I = върхът на R на викащия
+: I K ;   \ I = индексът на DO на викащия: [i][c][връщане] -> 3-тият елемент на R
 : - NEG + ;
 : OR  DUP NAND >R XR R> DUP NAND NAND ;
 : 2DUP OVER OVER ;
@@ -66,7 +64,7 @@ N: NIP` SWAP DROP ;     ' NIP` 2 + =: NIP       \ до 4 опкода в 1 клетка -> вгра
 N: 2DROP` DROP DROP ;   ' 2DROP` 2 + =: 2DROP
 : ?DUP DUP IF DUP THEN ;
 N: NEGATE` INVERT 1+ ;  ' NEGATE` 2 + =: NEGATE
-: 0= IF 0 ELSE -1 THEN ;
+: 0= DUP IF DUP XOR EXIT THEN DUP NAND ;   \ x<>0: x x XOR = 0;  x=0: 0 NAND 0 = -1 (без литерал -1)
 : = XOR 0= ;
 : <> XOR 0= 0= ;
 : 0< $8000 AND 0= 0= ;
@@ -131,7 +129,7 @@ MTD: (<=.<? @R+ @R+
    DUP >R >R DUP C!R+ XR R> CMOVE R> DROP| SWAP 96 SWAP   \ ( dst 96 край ) -> !+ : "`" след името
 : !+ ( w a -- a+2 ) >R !R+ R> ;
 : TOKN ( -- a n ) TOKA TOKL ;        \ целият последен токен (TBUF е отрязан до 7)
-: +C! >R C@R+ + C!R- RDROP ;          \ ( b a -- )  memb[a] += b   (CMD_BIBL)
+: +C! DUP >R >R C@R+ RDROP + C!R+ RDROP ;   \ ( b a -- )  memb[a] += b   (CMD_BIBL)
 
 
 : (A) A@ XR >R EX R> A! ;              \ пази A, изпълнява остатъка на извикващия, връща A (както (BASE))
@@ -148,7 +146,7 @@ MTD: (<=.<? @R+ @R+
 \ TIMES  ( xt n -- )  изпълнява xt n пъти
 \ TIMES| ( n -- )     изпълнява n пъти остатъка от викащата дума, после излиза и от нея
 \   XR DUP XR >R: копие на продължението на D, броячът под него на R (без J); 0 TIMES| не изпълнява нищо
-: TIMES >R XR : TIMES| FOR- XR DUP XR >R EXECUTE R> NEXT- DROP RDROP ;
+: TIMES >R XR : TIMES| FOR- R2@ EXECUTE NEXT- RDROP ;   \ броячът е върхът на R, продължението е под него (R2@)
 
 
 \ ---------- fast block ops: pointer in R, second pointer in A (XA swaps) ----------
@@ -186,8 +184,8 @@ MTD: (<=.<? @R+ @R+
 : MORE LTIB ;
 : CH ETIB LTIB - C@ ;
 : +IN LTIB IF LTIB 1- TO LTIB THEN ;   \ следващият знак
-: INCB >R C@R+ 1+ C!R- RDROP ;   \ INCB ( a -- ) memb[a]++
-: DECB >R C@R+ 1- C!R- RDROP ;   \ DECB ( a -- ) memb[a]--
+: INCB DUP >R >R C@R+ RDROP 1+ C!R+ RDROP ;   \ INCB ( a -- ) memb[a]++
+: DECB DUP >R >R C@R+ RDROP 1- C!R+ RDROP ;   \ DECB ( a -- ) memb[a]--
 
 \ ---------- dictionary search (exact name; 16-bit compare) ----------
 : >XT DUP C@ 7 AND + 1+ @ ;
@@ -222,7 +220,7 @@ MTD: (<=.<? @R+ @R+
 : CALL, CLOSE XLT , ;              \ XLT: при ХКОМП превежда xt на домакина в xt на целта (иначе NOOP)
 : `0LIT, 6 OP, 6 OP, 5 OP, ;          \ 0 = DUP DUP XOR (3 нибъла)
 : LIT, ( x -- ) DUP 0= IF DROP `0LIT, EXIT THEN
-   DUP 1+ 0= IF CELLP 0= SLOT 3 = OR IF DROP `0LIT, 8 OP, EXIT THEN THEN   \ -1 на границата = 1 клетка
+   DUP 1+ 0= IF DROP `0LIT, 6 OP, 3 OP, EXIT THEN   \ -1 = DUP DUP XOR DUP NAND (клетката остава отворена)
    ['] LIT CALL, , ;
 : ESC, ( id -- )
    CELLP 0= IF `OPEN THEN
@@ -249,13 +247,13 @@ MTD: (<=.<? @R+ @R+
 : SWAP! SWAP ! ;
 : <BR CLOSE SWAP H 2 + - ?FAR $0FFE AND OR 1 OR , ;
 : IF` CLOSE H $4001 , ;
-: -IF` 14 OP, CLOSE H $8001 , ;   \ 1+ IF- : блокът е при x < 0, x остава на стека
+: -IF` 6 OP, ['] 0< CALL, IF` ;   \ DUP 0< IF : блокът е при x < 0, x остава на стека
 : CALL` CLOSE H 0 , ;               \ CALL` .. THEN` = извикване напред (THEN` записва HERE на маркера)
 : ELSE` CLOSE H $0001 , SWAP THEN` ;
 : BEGIN` CLOSE H ;
-: FOR-` CLOSE H $0001 , H SWAP ;  \ N FOR- .. NEXT- = точно N пъти, броячът е на D-стека (IF-)
+: FOR-` 10 OP, CLOSE H $0001 , H SWAP ;  \ N FOR- .. NEXT- = точно N пъти, броячът е върхът на R (NEXT)
 : UNTIL` $4000 <BR ;
-: NEXT-` THEN` $8000 <BR ;
+: NEXT-` THEN` $8000 <BR 15 OP, ;   \ на изхода RDROP
 : AGAIN` $0000 <BR ;
 \ CASE` .. n OF` .. ENDOF` .. CASE;`   (CASE; = ENDCASE, имената са до 7 знака)
 \   OF`: OVER XOR, при равенство IF прескача скока към следващото OF и DROP-ва селектора
@@ -265,9 +263,9 @@ MTD: (<=.<? @R+ @R+
 : CASE;` 2 OP, BEGIN ?DUP WHILE THEN` REPEAT ;
 : WHILE` CLOSE H $4001 , SWAP ;
 : REPEAT` $0000 <BR THEN` ;
-: DO` ['] (DO) 2 + INLINE, CLOSE H ['] (LP) 2 + INLINE, ;
-: LOOP` ['] (LOOP) 2 + INLINE, $8000 <BR ['] R2DROP 2 + INLINE, ;
-: +LOOP` ['] (+LOOP 2 + INLINE, $8000 <BR ['] R2DROP 2 + INLINE, ;
+: DO` ['] (DO) 2 + INLINE, CLOSE H ;
+: LOOP` ['] (LOOP) 2 + INLINE, $8000 <BR 15 OP, 15 OP, ;
+: +LOOP` ['] (+LOOP 2 + INLINE, $8000 <BR 15 OP, 15 OP, ;
 : ,STR >R H 0 C,   \ интервалът след името вече е погълнат от WORD
    BEGIN MORE IF CH R@ = 0= ELSE 0 THEN WHILE CH C, +IN REPEAT
    +IN H OVER - 1- SWAP C! ALIGN R> DROP ;
@@ -292,7 +290,7 @@ MTD: (<=.<? @R+ @R+
 : S>T ( src len -- ) XT             \ байтовете -> речника (PUSHMEM)
 : >MEM ( s l d -- d' ) SWAP CMOVE> ;   \ PUSHMEM: копира под d, връща d-l
 : >DICT XT                          \ ( w -- )  w -> речника
-: !- ( w a -- a-2 ) >R !R- R> ;
+: !- ( w a -- a-2 ) 2- SWAP OVER ! ;
 : `FIXTIP 16 T +C! ;              \ [LLL] -> [SSSSS=2 | LLL]
 : DOCON R> @ ;
 : SAVEH CLOSE H TO SAVEDP T TO SAVELAT ;   \ за ERROR
@@ -374,7 +372,7 @@ M: TWICE` CALL THEN ;                 \ остатъкът на думата се изпълнява два път
 5 OPCODE XOR`
 6 OPCODE DUP`
 7 OPCODE R>`
-8 OPCODE (IF-`
+8 OPCODE (NEXT`
 9 OPCODE !R+`
 10 OPCODE >R`
 11 OPCODE @R+`
@@ -391,12 +389,12 @@ M: TWICE` CALL THEN ;                 \ остатъкът на думата се изпълнява два път
 22 OPCODE EX`
 23 OPCODE U<`
 24 OPCODE (FIND)`
-25 OPCODE C!R-`
+25 OPCODE (1-`   \ (името 1-` е на макроса)
 26 OPCODE K`
 27 OPCODE C!R+`
 28 OPCODE C@R+`
 29 OPCODE +*`
-30 OPCODE !R-`
+30 OPCODE R2@`
 31 OPCODE -/`
 
 \ ---------- words with 1, 2 or 3 methods:  [ATMTD][TOMTD][xt: GETMTD][PFA] ----------
@@ -413,9 +411,9 @@ M: TWICE` CALL THEN ;                 \ остатъкът на думата се изпълнява два път
 : >END ( t -- a n ) 0 SWAP BEGIN $FE00 (FIND) 0= WHILE A@ REPEAT A@ SWAP ;   \ края на веригата t и броя на записите
 : ,' ' , ;                            \ намира думата от входа и компилира xt-то и
 : CREATOR ( xt0 .. xtk-1 k -- ) CREATE DUP ,
-   FOR- DUP IF 2DUP MTD? DUP 0= IF UNDO THEN ABORT?Z THEN SWAP , NEXT- DROP   \ TO = MTD1:, AT = MTD2: (проверка)
+   FOR- R@ IF DUP R@ MTD? DUP 0= IF UNDO THEN ABORT?Z THEN , NEXT-   \ TO = MTD1:, AT = MTD2: (проверка); броячът е R@
    ,'                                 \ инициализаторът
-   DOES> ALIGN @R+ FOR- @R+ , NEXT- DROP HERE 2- =: @R+ XR DROP ;   \ ИНИЦ се изпълнява като край на думата
+   DOES> ALIGN @R+ BEGIN DUP WHILE @R+ , 1- REPEAT DROP HERE 2- =: @R+ XR DROP ;   \ ИНИЦ се изпълнява като край на думата
 ' TOGET 1 CREATOR CONST ,                 \ x CONST N
 ' DOVAR 1 CREATOR VAR ,                   \ x VAR N   (N = адресът на x)
 ' TOGETX 1 CREATOR DEFER ,                \ xt DEFER N

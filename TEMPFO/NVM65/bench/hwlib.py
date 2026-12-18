@@ -5,7 +5,7 @@ import sys, os, collections as C, bisect
 D=os.environ.get('NVM65') or os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','new6502_2026-12-18'); sys.path.insert(0,D)
 import nvm, nibforth, host, asm6502
 MEMOP={9,11}
-MEMEXT={0,1,2,3,8,9,11,12,14}
+MEMEXT={0,1,2,3,8,11,12}          # 9 = 1-, 14 = R2@ не ползват паметта
 class HW(nvm.NVM):
     mem=0; counting=False; reads=None; prev=None; why=None; prevbusy=False
     def rb(s,a):
@@ -82,7 +82,7 @@ class HW(nvm.NVM):
             if k_last==3: s.why='RET (EXIT е 1-ви нибъл)'
             elif prevop in MEMOP: s.why='RET (предишният нибъл е с памет)'
             else: s.why='RET (не е 1-ви нибъл, предишният без памет)'
-        elif last in (0,4,8): s.why='скок / IF / IF-'
+        elif last in (0,4,8): s.why='скок / IF / NEXT'
         else: s.why='разширена (EX и др.) / литерал'
         s.prev=(pc+2)&0xFFFF; s.prevbusy=busy
 
