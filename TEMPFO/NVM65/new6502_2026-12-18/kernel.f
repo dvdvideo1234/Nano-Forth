@@ -27,7 +27,17 @@ N: RSKIP` QRLDP QDROP ;
 N: R2SKIP` QRLDP QRLDP NAND QDROP ;
 N: @`     QPSH QRLDP QPOP QDROP ;
 N: !`     QPSH QRSTP QPOP QDROP ;
-N: (DO)`  QPSH QXR QPOP QPSH QPSH QRET ;
+\ DO .. LOOP / +LOOP: на R-стека [c][i]: c = оставащи - 1 (брои надолу с IF-), i = индексът (горе, 1+)
+\   (DO) ( limit start -- c0 ) R: ( -- start ),  c0 = limit + INVERT(start) = limit-start-1
+\   (LP) е началото на тялото (целта на IF-): ( c ) R: ( i -- c i )
+\   (LOOP) ( -- c ) R: ( c i -- i+1 ),  след него IF- назад, на изхода R2DROP
+\   (+LOOP ( n -- c-n+1 ) R: ( c i -- i+n ): IF- продължава при c-n >= 0 (за n > 0)
+\   (IDO) = индексът на най-вътрешния DO (= R@); I (дума) също го дава
+N: (DO)`  QDUP QPSH QDUP QNND QP2D QDROP QRET ;
+N: (LP)`  QXR QPSH QRET ;
+N: (LOOP)` QPOP Q1P QXR QRET ;
+N: (+LOOP` QDUP QXR QPOP QP2D QDROP QXR QDUP QNND QP2D QDROP QDUP QNND Q1P QRET ;
+N: (IDO)` QPOP QDUP QPSH QRET ;
 
 \ методи (тип 3 в заглавието + байт MTD = номер на метода): четат данните си от адреса на връщане
 MTD: TOGET @R+ RDROP ;         \ ( -- x )  стойността след извикването
@@ -140,8 +150,6 @@ MTD: (<=.<? @R+ @R+
 \   XR DUP XR >R: копие на продължението на D, броячът под него на R (без J); 0 TIMES| не изпълнява нищо
 : TIMES >R XR : TIMES| FOR- XR DUP XR >R EXECUTE R> NEXT- DROP RDROP ;
 
-: (LOOP) R> R> R> SWAP 1+ SWAP 2DUP XOR
-   IF >R >R >R 0 ELSE DROP DROP >R -1 THEN ;
 
 \ ---------- fast block ops: pointer in R, second pointer in A (XA swaps) ----------
 : COUNT DUP 1+ SWAP C@ ;
@@ -257,8 +265,9 @@ MTD: (<=.<? @R+ @R+
 : CASE;` 2 OP, BEGIN ?DUP WHILE THEN` REPEAT ;
 : WHILE` CLOSE H $4001 , SWAP ;
 : REPEAT` $0000 <BR THEN` ;
-: DO` ['] (DO) 2 + INLINE, CLOSE H ;
-: LOOP` ['] (LOOP) CALL, $4000 <BR ;
+: DO` ['] (DO) 2 + INLINE, CLOSE H ['] (LP) 2 + INLINE, ;
+: LOOP` ['] (LOOP) 2 + INLINE, $8000 <BR ['] R2DROP 2 + INLINE, ;
+: +LOOP` ['] (+LOOP 2 + INLINE, $8000 <BR ['] R2DROP 2 + INLINE, ;
 : ,STR >R H 0 C,   \ интервалът след името вече е погълнат от WORD
    BEGIN MORE IF CH R@ = 0= ELSE 0 THEN WHILE CH C, +IN REPEAT
    +IN H OVER - 1- SWAP C! ALIGN R> DROP ;
