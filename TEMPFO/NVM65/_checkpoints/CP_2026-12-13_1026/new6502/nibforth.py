@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+# nibforth.py - cross compiler: Forth source -> NVM image (16 nibble ops, 4 per 16-bit cell)
+import re, sys
+OPN = dict(QJMP=0,QP2D=1,QDROP=2,QNND=3,QIF=4,QXOR=5,QDUP=6,QPOP=7,QIFM=8,QRSTP=9,QPSH=10,QRLDP=11,QRET=12,QXR=13,Q1P=14,QRDROP=15)
+EXT = {'QPARS':0,'QCMP':1,'QCMOVEU':2,'QCMOVE':3,'QA@':4,'QA!':5,'QEX':6,'QU<':7,'QFIND':8,'QC!R-':9,'QK':10,'QC!R+':11,'QC@R+':12,'Q+*':13,'Q!R-':14,'Q-/':15}
+SHORTLIT = True
+NAMEMAX = 7      # имената в речника: до 7 знака; непосредствените: до 6 + "`"
+RETCELL=0xC001
+MTDW={'MTD:':0,'MTD1:':1,'MTD2:':2}   # създатели на методи: заглавие тип 3 + байт MTD
+
+class W:
+    def __init__(s,name,xt,imm=False,macro=False): s.name=name; s.xt=xt; s.imm=imm; s.inline=macro
+
+class X:
+    def __init__(s,base=0x1000,dtop=0x8000):
+        s.base=base; s.dtop=dtop-1; s.dtop0=dtop; s.mem=bytearray(65536); s.mem[dtop-1]=0; s.here=base
+        s.words={}; s.latest=dtop-1; s.equ={}; s.vars={}
+        s.cur=None; s.slot=3; s.val=1
+        s.ctl=[]; s.lastw=None; s.curw=None; s.inits=[]; s.patches=[]
+        s.colons=set(); s.hnames={}; s.tstack=[]; s.fwdhere=-1; s.lastcall=-1; s.lastxt=-1; s.tail=True; s.tails=0
+    # ---- raw emit
+    def comma(s,v):
+        assert s.here%2==0,(hex(s.here))
+        s.mem[s.here]=v&255; s.mem[s.here+1]=(v>>8)&255; s.here+=2
+    def c(s,b): s.mem[s.here]=b&255; s.here+=1
+    def align(s):
+        if s.here&1: s.c(0)
+    # ---- nibble packing (used for CODE bodies)
+    def close(s):
+        if s.cur is not None:
+            s.mem[s.cur]=s.val&255; s.mem[s.cur+1]=s.val>>8; s.cur=None
+    def _open(s):
+        s.close(); s.cur=s.here; s.here+=2; s.val=1; s.slot=3
+    def op(s,n,term=False):
+        if s.cur is None: s._open()
+        if s.slot==0 and n&1: s._open()
+        if s.slot>=1: s.val|=n<<(4*s.slot)
+        else: s.val=(s.val&0xfff0)|n|1
+        s.slot-=1
+        if term or s.slot<0 or n==12: s.close()
+    def esc(s,k,f):
+        w=4*k-1; s.val|=(12<<(4*k))|((f&((1<<w)-1))<<1); s.slot=-1; s.close()
+    def ext(s,i):
+        need=2 if i<9 else 1
+        if s.cur is None: s._open()
+        if s.slot<need: s._open()
+        s.esc(s.slot, i-13 if i<=12 else i-12)
+    def shortlit(s,v):
+        sv=v-65536 if v>=32768 else v
+        if not (SHORTLIT and -1006<=sv<=1024): return False
+        if s.cur is None: s._open()
+        if s.slot<2 or (s.slot==2 and not -46<=sv<=64): s._open()
+        k=s.slot; f=sv-18 if sv<=4 else sv-1
+        s.esc(k,f); return True
+    def call(s,xt): s.close(); s.lastcall=s.here; s.lastxt=xt; s.comma(xt)
+    def lit(s,v):
+        v&=0xffff
+        if s.shortlit(v): return
+        s.call(s.words['LIT'].xt); s.comma(v)
+    # ---- headers
+    def header(s,name,imm=False,flags=0,xt=None,mtd=None):
+        # entry = [SSSSS LLL][name:len][xt:2] (+[MTD:1] when SSSSS=3)  (no padding; type SSSSS in bits 3-7: 0 none, 1 = 2 methods (TO), 2 = 3 methods (AT), 3 = method word (MTD = its number))
+        # immediate = name ends with '`'.  code grows up from 'here'; entries grow DOWN from the top; a 0 byte ends the dictionary.
+        s.close(); s.align()
+        if xt is None: xt=s.here
+        if imm: name=name+'`'
+        tick='`' if name.endswith('`') else ''
+        full=name; base=name[:len(name)-len(tick)]
+        if tick and len(base)>NAMEMAX-1: raise Exception('непосредствено име над %d знака + "`": %s'%(NAMEMAX-1,full))
+        name=base[:NAMEMAX]+tick      # до 7 знака, "`" влиза в тях
+        prev=s.hnames.get(name)
+        if prev and prev!=full: print('nibforth: %s и %s съвпадат след рязане до %d знака -> %s'%(prev,full,NAMEMAX,name))
+        s.hnames[name]=full
+        n=len(name); size=n+3
+        flags=0x18 if mtd is not None else 0x10   # SSSSS = байтове след името: 2 (xt) / 3 (xt + MTD)
+        if mtd is not None: size+=1
+        s.dtop-=size; a=s.dtop
+        s.mem[a]=n|flags
+        if mtd is not None: s.mem[a+n+3]=mtd
+        for i,ch in enumerate(name): s.mem[a+1+i]=ord(ch)
+        o=a+1+n; s.mem[o]=xt&255; s.mem[o+1]=xt>>8
+        s.latest=a
+        return xt
+    def define(s,name,imm=False,macro=False,mtd=None):
+        xt=s.header(name,imm,mtd=mtd); w=W(name,xt,imm,macro); s.words[name]=w; s.lastw=w; return w
+    # ---- branches
+    def mark(s,base):
+        s.close(); a=s.here; s.comma(base|1); return a
+    def resolve(s,a):
+        s.close(); s.fwdhere=s.here; off=s.here-(a+2); assert -2048<=off<=2046 and off%2==0,off
+        cell=s.mem[a]|s.mem[a+1]<<8
+        if not cell&1:                         # CALL .. THEN: абсолютен адрес (извикване напред)
+            s.mem[a]=s.here&255; s.mem[a+1]=s.here>>8; return
+        cell=(cell&0xf000)|(off&0xffe)|1
+        s.mem[a]=cell&255; s.mem[a+1]=cell>>8
+    def back(s,target,base):
+        s.close(); off=target-(s.here+2); assert -2048<=off<=2046 and off%2==0,off
+        s.comma(base|(off&0xffe)|1)
+    # ---- source handling
+    def tokens(s,text):
+        i=0; n=len(text)
+        while i<n:
+            while i<n and text[i].isspace(): i+=1
+            if i>=n: break
+            j=i
+            while j<n and not text[j].isspace(): j+=1
+            yield text[i:j]; i=j
+    def compile(s,text):
+        toks=[]; 
+        # tokenise with special handling of comments and strings
+        i=0; n=len(text); out=[]
+        while i<n:
+            while i<n and text[i].isspace(): i+=1
+            if i>=n: break
+            j=i
+            while j<n and not text[j].isspace(): j+=1
+            t=text[i:j]; i=j
+            if out and out[-1][1] in (':',"[']"):
+                out.append(('T',t)); continue
+            if t=='\\':
+                while i<n and text[i]!='\n': i+=1
+                continue
+            if t=='(':
+                while i<n and text[i]!=')': i+=1
+                i+=1; continue
+            if t=='."':
+                i+=1; k=text.index('"',i); out.append(('STR',text[i:k])); i=k+1; continue
+            out.append(('T',t))
+        s.toks=out; s.p=0
+        while s.p<len(out): s.top()
+    def nxt(s):
+        k,t=s.toks[s.p]; s.p+=1; return t
+    def nxt_tok(s):
+        k,t=s.toks[s.p]; s.p+=1; return t
+    def num(s,t):
+        try:
+            if t.startswith('$'): return int(t[1:],16)
+            if t.startswith('-$'): return -int(t[2:],16)
+            return int(t,10)
+        except ValueError: return None
+    def top(s):
+        k,t=s.toks[s.p]; s.p+=1
+        T=t.upper() if k=='T' else t
+        if T==':': s.colon(s.nxt().upper())
+        elif T in MTDW: s.colon(s.nxt().upper(),mtd=MTDW[T])
+        elif T=='CODE': s.code(False)
+        elif T=='MACRO': s.code(True)
+        elif T=='VAR':                         # x VAR N : [xt: DOVAR][x]
+            nm=s.nxt().upper(); v=s.tpop(); w=s.define(nm); s.call(s.words['DOVAR'].xt); s.vars[nm]=s.here; s.comma(v)
+        elif T in ('VALUE','VECTOR','POINT'):  # x VALUE N : [TOSET / SETPOINT][xt: TOGET / TOGETX][x]  (тип 1 = 2 метода)
+            nm=s.nxt().upper(); v=s.tpop(); s.close(); s.align(); s.comma(s.words['SETPOINT' if T=='POINT' else 'TOSET'].xt)
+            xt=s.here; s.header(nm,xt=xt); w=W(nm,xt); s.words[nm]=w; s.lastw=w
+            s.comma(s.words['TOGET' if T=='VALUE' else 'TOGETX'].xt); s.vars[nm]=s.here; s.comma(v)
+        elif T=='CONST':                       # x CONST N : [xt: TOGET][x]
+            nm=s.nxt().upper(); v=s.tpop(); s.close(); s.align()
+            xt=s.here; s.header(nm,xt=xt); w=W(nm,xt); s.words[nm]=w; s.lastw=w
+            s.comma(s.words['TOGET'].xt); s.vars[nm]=s.here; s.comma(v)
+        elif T=='CREATOR':                     # xt1..xtk k CREATOR N INIT : ": N ['] xt1 .. ['] xtk k MTHD INIT ;"  (в kernel.f INIT се пише винаги)
+            nm=s.nxt().upper(); ini=s.nxt().upper(); k=s.tpop(); xts=[s.tpop() for _ in range(k)][::-1]
+            w=s.define(nm)
+            for x in xts: s.lit(x)
+            s.lit(k); s.call(s.words['MTHD'].xt); s.call(s.words[ini].xt); s.op(12)
+        elif T=='=:':                          # xt =: N : второ име на xt (както =: във VM65)
+            nm=s.nxt().upper(); xt=s.tpop(); s.header(nm,xt=xt); w=W(nm,xt); s.words[nm]=w; s.lastw=w
+        elif T=="'":                           # ' N : xt на стека за дефиниране
+            s.tstack.append(s.words[s.nxt().upper()].xt)
+        elif T=='TO':                          # xt/x TO N : нова стойност в данните на N (VALUE / VECTOR ...)
+            nm=s.nxt().upper(); v=s.tpop(); a=s.vars[nm]; s.mem[a]=v&255; s.mem[a+1]=(v>>8)&255
+        elif T=='INIT':
+            nm=s.nxt().upper(); v=s.num(s.nxt()); a=s.vars[nm]; s.mem[a]=v&255; s.mem[a+1]=(v>>8)&255
+        elif T=='EQU': s.equ[s.nxt().upper()]=s.tpop()
+        elif T=='IMMEDIATE': s.setimm()
+        elif T=='IMMEDIATE*': s.setimm(both=True)
+        else:
+            v=s.num(T)
+            if v is None: raise Exception('top-level?? '+T)
+            s.tstack.append(v&0xffff)                 # число на стека за дефиниране (CONST VAR VALUE VECTOR POINT EQU)
+    def tpop(s):
+        if not s.tstack: raise Exception('няма начална стойност пред дефиницията')
+        return s.tstack.pop()
+    def setimm(s,both=False):
+        w=s.lastw; w.imm=True; a=s.latest; n=s.mem[a]&7
+        name=bytes(s.mem[a+1:a+1+n]).decode(); o=a+1+n; xt=s.mem[o]|s.mem[o+1]<<8
+        if not both: s.dtop=s.latest=a+n+3
+        s.header(name,imm=True,xt=xt)
+    def code(s,macro):
+        name=s.nxt().upper()
+        if macro:
+            s.close(); s.align(); xt0=s.header(name,xt=s.here+2)   # plain twin (interpret mode) -> directly the body
+            w=s.define(name,imm=True,macro=True); s.comma(0); s.patches.append(s.here-2)
+        else: w=s.define(name)
+        last=None
+        while True:
+            t=s.nxt().upper()
+            if t=='END-CODE':
+                if not last==12: s.op(12)
+                break
+            if t in OPN:
+                n=OPN[t]; s.op(n,term=(n in (4,8))); last=n
+            elif t in EXT: s.ext(EXT[t]); last=None
+            elif t in s.words and s.words[t].inline: s.inl(s.words[t]); last=None
+            else: raise Exception('bad token in CODE '+t)
+        s.close()
+    def colon(s,name,mtd=None):
+        w=s.define(name,mtd=mtd); s.curw=w; s.ctl=[]; usesrs=False
+        RSTOK={'R>','>R','R@','I','J','K','XR','XA','EX','RDROP','R2DROP','RSKIP','R2SKIP','EXIT','@R+','!R+','R-','RECURSE','DO','LOOP',"[']"}
+        while True:
+            k,t=s.toks[s.p]; s.p+=1
+            if k=='T' and t.upper() in RSTOK: usesrs=True
+            if k=='STR':
+                s.call(s.words['(.")'].xt); s.close()
+                b=t.encode(); s.c(len(b)); 
+                for ch in b: s.c(ch)
+                s.align(); continue
+            T=t.upper()
+            if T in ('(LARY','(WARY','(BARY'):          # масив (както VM65): след извикването - сурови клетки до ";"
+                s.call(s.words[T].xt); usesrs=True
+                while True:
+                    k,t=s.toks[s.p]; s.p+=1; T=t.upper()
+                    if T==';': break
+                    v=s.num(t)
+                    s.comma(v&0xffff if v is not None else s.words[T].xt)
+                s.lastcall=-1; break
+            if T==';':
+                lc=s.lastcall
+                if (s.tail and s.cur is None and lc+2==s.here and s.lastxt in s.colonxt() and s.fwdhere!=s.here
+                        and -2048<=s.lastxt-(lc+2)<=2046):
+                    s.here=lc; s.comma(0x0001|((s.lastxt-(lc+2))&0xffe)); s.tails+=1
+                else: s.op(12)
+                if not usesrs: s.colons.add(w.name)
+                break
+            if T=='EXIT': s.op(12)
+            elif T=='RECURSE': s.call(w.xt)
+            elif T=='IF': s.ctl.append(s.mark(0x4000))
+            elif T=='ELSE':
+                a=s.mark(0x0000); s.resolve(s.ctl.pop()); s.ctl.append(a)
+            elif T=='THEN': s.resolve(s.ctl.pop())
+            elif T in ('CALL','CALL`'): s.close(); s.ctl.append(s.here); s.comma(0)   # извикване напред, THEN го разрешава
+            elif T=='BEGIN': s.close(); s.ctl.append(s.here)
+            elif T=='FOR-':
+                a=s.mark(0x0000); s.ctl.append(s.here); s.ctl.append(a)
+            elif T=='NEXT-': s.resolve(s.ctl.pop()); s.back(s.ctl.pop(),0x8000)
+            elif T in (':`',':') or T in MTDW:   # ':' вътре в дефиниция = нов вход, продължава (както :` в kernel-а)
+                s.close(); nm=s.nxt_tok().upper()
+                if not usesrs: s.colons.add(w.name)
+                w=s.define(nm,mtd=MTDW.get(T)); s.curw=w; usesrs=False
+            elif T=='TO':                          # TO X = 1 клетка: извикване на xt-2 (TOSET)
+                nm=s.nxt().upper(); s.call(s.words[nm].xt-2)
+            elif T=='CASE': s.ctl.append(None)
+            elif T=='OF':
+                s.inl(s.words['OVER']); s.inl(s.words['XOR']); s.close(); s.comma(0x4003)
+                s.ctl.append(s.mark(0x0000)); s.op(2)
+            elif T=='ENDOF':
+                a=s.mark(0x0000); s.resolve(s.ctl.pop()); s.ctl.append(a)
+            elif T=='CASE;':
+                s.op(2)
+                while s.ctl[-1] is not None: s.resolve(s.ctl.pop())
+                s.ctl.pop()
+            elif T=='UNTIL': s.back(s.ctl.pop(),0x4000)
+            elif T=='AGAIN': s.back(s.ctl.pop(),0x0000)
+            elif T=='WHILE': a=s.mark(0x4000); b=s.ctl.pop(); s.ctl.append(a); s.ctl.append(b)
+            elif T=='REPEAT': b=s.ctl.pop(); s.back(b,0x0000); s.resolve(s.ctl.pop())
+            elif T=='DO': s.inl(s.words['(DO)']); s.close(); s.ctl.append(s.here)
+            elif T=='LOOP': s.call(s.words['(LOOP)'].xt); s.back(s.ctl.pop(),0x4000)
+            elif T=="[']":
+                nm=s.nxt().upper(); s.lit(s.words[nm].xt)
+            elif T in s.equ: s.lit(s.equ[T])
+            elif T in s.words:
+                x=s.words[T]
+                if x.inline: s.inl(x)
+                else: s.call(x.xt)
+            else:
+                v=s.num(T)
+                if v is None: raise Exception('unknown word '+T+' in '+name)
+                s.lit(v)
+        assert not s.ctl,('unbalanced',name,s.ctl)
+    def colonxt(s): return {s.words[n].xt for n in s.colons if n in s.words}
+    def inl(s,w):
+        a=w.xt+2
+        while True:
+            cl=(s.mem[a]|s.mem[a+1]<<8)-1
+            for k in (3,2,1,0):
+                n=(cl>>(4*k))&15
+                if n==12:
+                    if k==0: return
+                    f=(cl&((1<<(4*k))-1))>>1; w_=4*k-1
+                    f=f-(1<<w_) if f>>(w_-1) else f
+                    if f==0: return
+                    lo=-4 if k==1 else -13
+                    if lo<=f<=3: s.ext(f+13 if f<0 else f+12)
+                    else: raise Exception('literal escape in macro')
+                    break
+                if n==0: break
+                s.op(n,term=(n in (4,8)))
+            a+=2
+    def finish(s,cold):
+        assert not s.tstack,('останали стойности на най-горното ниво',s.tstack)
+        s.close(); s.align()
+        s.mem[s.base]=s.words[cold].xt&255; s.mem[s.base+1]=s.words[cold].xt>>8
+        for q in s.patches:
+            x=s.words['DONIB'].xt; s.mem[q]=x&255; s.mem[q+1]=x>>8
+        d=bytes(s.mem[s.dtop:s.dtop0])
+        s.glue=s.here; s.gdst=s.dtop0-len(d)
+        # glued block = [n bytes:2][dictionary bytes]; DP starts at the block (free memory after COLD moved it)
+        n=len(d); s.mem[s.glue]=n&255; s.mem[s.glue+1]=n>>8
+        s.mem[s.glue+2:s.glue+2+len(d)]=d
+        s.end=s.glue+2+len(d)
+        def setv(nm,val): a=s.vars[nm]; s.mem[a]=val&255; s.mem[a+1]=(val>>8)&255
+        setv('DP',s.glue); setv('LATEST',s.latest)
+    def image(s): return bytes(s.mem[s.base:s.end])
+
+def build(src,base=0x1000,dtop=0x8000):
+    x=X(base,dtop); x.here=base+2    # first cell = call COLD (patched)
+    x.compile(src)
+    x.finish('COLD')
+    return x
+if __name__=='__main__':
+    x=build(open(sys.argv[1]).read())
+    open(sys.argv[2],'wb').write(x.image())
+    print('image',hex(x.base),'-',hex(x.end),x.end-x.base,'bytes')

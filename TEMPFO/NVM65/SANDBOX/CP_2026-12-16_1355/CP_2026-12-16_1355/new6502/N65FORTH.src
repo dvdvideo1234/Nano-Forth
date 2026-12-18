@@ -1,0 +1,1140 @@
+;======================================================================
+; N65FORTH.src  --  nano-forth vm for 6502, new design (= prototype/nvm.py)
+;
+;   primary opcodes (nibble):
+;     0 JMP  1 +2/  2 DROP  3 NAND  4 IF  5 XOR  6 DUP  7 POP
+;     8 IF-  9 !R+ 10 PUSH 11 @R+  12 RET/ESC  13 XR  14 1+  15 RDROP
+;   extended commands (QRET with a field, table entries 16..31):
+;     0 PARS 1 CMP 2 CMOVE> 3 CMOVE 4 A@ 5 A! 6 EX 7 U< 8 FIND 9 C!R-
+;    10 K 11 C!R+ 12 C@R+ 13 +* 14 !R- 15 -/
+;   results on the stack: CMOVE ( src dst n -- dst+n ), CMOVE> ( src dst_end n -- dst' ) (PUSHMEM),
+;   CMP ( a1 a2 n -- 0 | address in a2 of the first difference ), FIND ( s t r -- h f | s 0 )
+;   A register after: FIND -> after the name / terminating 0, PARS -> the first unread byte
+;
+;   data stack  : 6502 hardware stack  $0100-$01ff
+;                 push hi first, then lo.  pla => lo;  second pla => hi.
+;   return stack: page 0 $80-$FF (circular), RSP_X points to lo of top.
+;   pc          : pc_hi:pc_y  (pc_lo is always 0)
+;======================================================================
+
+;----------------------------------------------------------------------
+; zero-page equates
+;----------------------------------------------------------------------
+nibi    equ  $10    ; nibble index 0-3
+RSP_X   equ  $11
+pc_lo   equ  $12    ; allways zero
+pc_hi   equ  $13
+pc_y    equ  $14
+tmp     equ  $15
+tmph    equ  $16
+tmph2   equ  $17
+cl_lo   equ  $18
+cl_hi   equ  $19
+ar_lo   equ  $1A    ; A register (A@ A! +* -/)
+ar_hi   equ  $1B
+cnt_lo  equ  $1C    ; CMOVE / FIND / PARS / CMOVU / CMP
+cnt_hi  equ  $1D
+dst_lo  equ  $1E
+dst_hi  equ  $1F
+src_lo  equ  $20    
+src_hi  equ  $21
+
+rspbtm  equ  $80    ; circular return stack bottom - 128 bytes
+
+;----------------------------------------------------------------------
+; dispatch table tblop at $0300, 32 entries (lo, hi)
+;   0..15  primary opcodes        index = nibble*2
+;  16..31  extended commands      index = 32 + id*2  (set by n_ret)
+;----------------------------------------------------------------------
+        org  $0300
+
+tblop:
+        dw    n_jmp              ;  0   QJMP   (>
+        dw    n_p2div            ;  1   QP2D   +2/
+        dw    n_drop             ;  2   QDROP  DROP
+        dw    n_nand             ;  3   QNND   nand
+        dw    n_if               ;  4   QIF    if
+        dw    n_xor              ;  5   QXOR   XOR
+        dw    n_dup              ;  6   QDUP   dup
+        dw    n_pop              ;  7   QPOP   pop
+        dw    n_ifm              ;  8   QIFM   if-
+        dw    n_rstp             ;  9   QRSTP  !r+
+        dw    n_push             ; 10   QPSH   push
+        dw    n_rldp             ; 11   QRLDP  @r+
+        dw    n_ret              ; 12   QRET   (X     (EXIT) / ;  / escape
+        dw    n_xr               ; 13   QXR    xr
+        dw    n_inc1             ; 14   Q1P    1+
+        dw    n_rdrop            ; 15   QRDROP RDROP
+
+        dw    x_pars             ; 16  ( 0) (PARS
+        dw    x_cmp              ; 17  ( 1) MEM=    (CMP)
+        dw    x_cmovu            ; 18  ( 2) (CMOVE>
+        dw    x_cmove            ; 19  ( 3) (CMOVE
+        dw    x_lda              ; 20  ( 4) A@
+        dw    x_sta              ; 21  ( 5) A!
+        dw    x_ex               ; 22  ( 6) EX
+        dw    x_ult              ; 23  ( 7) U<
+        dw    x_find             ; 24  ( 8) (FIND
+        dw    x_crsm             ; 25  ( 9) C!R-
+        dw    x_k                ; 26  (10) K
+        dw    x_crsp             ; 27  (11) C!R+
+        dw    x_crlp             ; 28  (12) C@R+
+        dw    x_pmul             ; 29  (13) (+*
+        dw    x_rsm              ; 30  (14) !R-
+        dw    x_sdiv             ; 31  (15) (-/
+
+  org   $340              ; right after the 64-byte dispatch table
+
+;----------------------------------------------------------------------
+; init -- one-time setup
+;----------------------------------------------------------------------
+init:
+  ldx   #$0     ; data stack empty (grows down)
+  stx   pc_lo
+  dex
+  txs
+  ldx   #$80
+  stx   RSP_X   ;return stack empty (grows down / circular)
+  lda   #3          ; high byte of tblop ($0300)
+  sta   jmp_a+2
+
+nano_start:
+        jsr to4th               ;
+        dw   forth              ; call COLD: the Forth image starts at label 'forth'
+
+;----------------------------------------------------------------------
+; next -- inner interpreter loop
+;   even cell -> call,  odd cell -> 4-nibble dispatch
+;----------------------------------------------------------------------
+nibs:
+  sty  pc_y     ;3
+  dex           ;2
+  stx  cl_lo    ;3
+  sta  cl_hi    ;3
+
+  ldx  #3       ;2
+nibdispatch:
+  stx  nibi     ;3
+  txa
+  lsr a         ; odd - carry on
+  tay           ; index in cl_lo,cl_hi
+  lda  cl_lo,y
+  bcc  dispatch
+  lsr a
+  lsr a
+  lsr a
+  and   #30
+  jmp   dispatch2
+
+dispatch:
+  and #15
+  asl a           ;2
+dispatch2:
+  sta  jmp_a+1    ;3           ; index in table
+jmp_a:
+  db   $6c,0,0
+
+phay:
+  pha
+  tya
+  pha
+nibdone:
+  ldx   nibi
+  dex
+  bpl   nibdispatch
+
+next:
+  ldy  pc_y         ; 4
+
+getw:
+  lda  (pc_lo),y    ; 5  fetch byte
+  tax               ; 2
+  lsr a             ; 2
+  iny               ; 2
+  lda  (pc_lo),y    ; 5  fetch byte
+  iny               ; 2
+  bne  next_tst     ; 3
+  inc  pc_hi
+
+next_tst:
+  bcs  nibs         ; carry set -> odd -> nibble dispatch
+
+  stx   cl_lo
+  pha
+  jsr   pcpush
+  ldy   cl_lo
+  pla
+  sta  pc_hi
+  jmp  getw
+
+;----------------------------------------------------------------------
+; n_ret -- QRET / escape.  nibi = slot k (3,2,1 have a field, 0 none)
+;   rel_ofst -> X:A = 2*f ;  f = 0          : return
+;   -13 <= f <= 3 (f<>0)   : command id = f+13 (f<0) / f+12 (f>0)
+;   otherwise              : literal f+18 (f<-13) / f+1 (f>=4)
+;----------------------------------------------------------------------
+n_ret:
+  ldx   nibi      ; nibnum is in x
+  beq   do_ret    ; if nibnum=0
+  cpx   #2        ; fast path: the field under RET is 0 -> plain return
+  bcc   nr_k1     ;   k=1: field = N0      (cl_lo 3..0)
+  beq   nr_k2     ;   k=2: field = N1N0    (cl_lo)
+  lda   cl_hi     ;   k=3: field = N2N1N0  (cl_hi 3..0, cl_lo)
+  and   #$0f
+  bne   nr_slow
+nr_k2:
+  lda   cl_lo
+  beq   do_ret
+  bne   nr_slow   ; always
+nr_k1:
+  lda   cl_lo
+  and   #$0f
+  beq   do_ret
+nr_slow:          ; field <> 0 : command or literal
+  jsr   rel_ofst  ; in x:a  (x = nibi on entry)
+  tay
+  cpx   #128
+  txa
+  ror   a
+  tax
+  tya
+  ror   a
+  tay       ; working with register x:y = f
+
+  cpy   #4
+  txa
+  sbc   #0
+  bpl   lit_pos     ; f >= 4
+  cpy   #$f3        ; x:y - (-13)
+  txa
+  sbc   #$ff
+  bmi   lit_neg     ; f < -13
+  tya               ; command
+  bpl   cmd
+  iny               ; f<0 : id = f+13
+cmd:
+  tya
+  asl   a
+  clc
+  adc   #56         ; index = 32 + 2*id
+  sta   jmp_a+1
+  lda   #0
+  sta   nibi        ; the command ends the cell (nibdone -> next)
+  jmp   jmp_a
+lit_pos:
+  lda   #1
+  bne   lit         ; always
+lit_neg:
+  lda   #18
+lit:
+  clc
+  sty   tmp
+  adc   tmp
+  tay
+  txa
+  adc   #0
+  pha               ; hi
+  tya
+  pha               ; lo
+  jmp   next
+
+do_ret:
+  jsr   rpop
+  sty  pc_y
+  sta  pc_hi
+  jmp   next
+
+;----------------------------------------------------------------------
+; primary opcodes
+;----------------------------------------------------------------------
+n_rldp:
+  ldx   RSP_X
+  jsr   ldd
+  jmp   phay
+
+n_push:
+  pla                     ; lo
+  tay
+  pla                     ; hi
+  jsr   rpush
+  jmp   nibdone
+
+n_pop:
+  jsr   rpop
+  jmp   phay
+
+n_dup:
+  tsx
+  inx
+  ldy  $100,x
+  lda  $101,x
+  jmp   phay
+
+n_rstp:
+  ldx   RSP_X
+  pla
+  jsr   stat
+  pla
+  jsr   stat
+  jmp   nibdone
+
+n_xr:
+  ldx   RSP_X
+  pla                     ; data tos lo
+  tay
+  pla                     ; data tos hi
+  sta   tmp
+  lda   1,x
+  pha
+  lda   0,x
+  pha
+  lda   tmp
+  sta   1,x
+  sty   0,x
+  jmp   nibdone
+
+n_drop:                   ; QDROP  ( x -- )
+  pla
+  pla
+  jmp   nibdone
+
+n_rdrop:                  ; QRDROP  R: ( x -- )
+  jsr   rpop
+  jmp   nibdone
+
+n_xor:                    ; QXOR  ( a b -- a^b )   pla първо: адресите остават в $01xx
+  pla                     ;   и при празен стек (не настъпва TIB в $02xx)
+  tsx
+  inx
+  inx
+  eor   $0100,x
+  sta   $0100,x
+  pla
+  eor   $0101,x
+  sta   $0101,x
+  jmp   nibdone
+
+n_inc1:                   ; Q1P  ( n -- n+1 )   inx: $100,x/$101,x - не излиза от $01xx
+  tsx
+  inx
+  inc   $100,x
+  bne   inc1_e
+  inc   $101,x
+inc1_e:
+  jmp   nibdone
+
+n_ifm:
+  ; първо 1- (16-битов декремент на TOP), после условен преход/обход
+  pla                 ; top_lo
+  tsx                 ; X сочи под top_hi ($0101,x = top_hi)
+  sec
+  sbc   #$01          ; lo - 1
+  pha                 ; връща новия top_lo, SP остава балансиран
+  bcs   _no_decrhi    ; няма заем -> не намалява hi
+  dec   $0101,x       ; има заем -> hi - 1
+_no_decrhi:
+  lda   $0101,x       ; нов top_hi след 1-
+  bpl   n_jmp         ; прескача блока при >= 0
+n_skip:               ; влиза в блока при < 0
+  jmp   next
+
+n_bios:           ; нибъл 0:  -> JMP към 6502 кода  (PC_HI:PCY)
+  lda   pc_y          ; y = pcy, както при нормален вход в примитив
+  sta   tmp           ; tmp:tmp2 = pc_hi:pcy = кодът след (;#
+  lda   pc_hi
+  sta   tmph
+  jsr   rpop          ; новият pc = адреса за връщане (a:y)
+  sta   pc_hi
+  sty   pc_y          ; y = pcy, както при нормален вход в примитив
+  jmp   (tmp)     ; машинният код се връща с jmp next (край на думата) / JMP next / JSR to4th
+
+  align
+bios:
+  dw  $6E25         ; DUP 1+ DROP IF: IF в слот 0 взима adr в cnt -> машинният код по-долу
+  pla
+  tay
+  pla
+  jsr js
+nxphay:
+  pha
+  tya
+  pha
+  jmp   next
+js: jmp (cnt_lo)
+
+n_if:
+  pla             ; lo
+  sta  cnt_lo
+  pla             ; hi
+  sta  cnt_hi
+  ldx   nibi
+  beq   n_bios
+  ora  cnt_lo        ; zero test
+  bne   n_skip
+
+n_jmp:
+  ldx   nibi      ; nibnum is in x
+  beq   n_skip    ; if nibnum=0
+  jsr   rel_ofst  ; in x:a
+  clc
+  adc   pc_y
+  tay
+  txa
+  adc   pc_hi
+  sta   pc_hi
+  jmp  getw
+
+n_nand:
+  pla
+  tsx
+  inx
+  inx
+  and  $100,x      ;nxt_lo
+  eor  #$ff        ; nand lo
+  sta  $100,x
+  pla
+  and  $101,x      ;nxt_hi
+  eor  #$ff        ; nand hi
+  sta  $101,x
+  jmp   nibdone
+
+n_p2div:
+  pla
+  tsx
+  inx
+  inx
+  clc
+  adc  $100,x      ;nxt_lo
+  sta  $100,x
+  tay
+  pla
+  adc  $101,x      ;nxt_hi
+  sta  $101,x
+  ror  a           ;top_hi
+  pha
+  tya
+  ror  a           ;top_lo
+  pha
+  jmp   nibdone
+
+;----------------------------------------------------------------------
+; extended commands (n_ret sets nibi = 0: nibdone -> next)
+;----------------------------------------------------------------------
+
+x_lda:                    ; A@  ( -- a )
+  lda   ar_hi
+  ldy   ar_lo
+  jmp   nxphay
+
+x_sta:                    ; A!  ( a -- )
+  pla
+  sta   ar_lo
+  pla
+  sta   ar_hi
+  jmp   next
+
+x_ult:                    ; U<  ( a b -- f )   f = -1 if a < b (unsigned), else 0
+  pla                     ; b lo   (pla първо - не излиза от $01xx)
+  sta   tmp
+  pla                     ; b hi
+  sta   tmph              ; 
+  pla                     ; b hi
+  cmp   tmp
+  pla                     ; b hi
+  sbc   tmph              ; C = 0 <=> a < b
+carry_f:
+  lda   #0
+  sbc   #0                ; $FF при a < b, иначе 0
+  pha
+  pha
+  jmp   next
+
+x_crlp:                   ; C@R+  ( -- c )   read byte at [R], R + 1
+  ldx   RSP_X
+  jsr   ldat
+  tay
+  lda   #0
+  jmp   nxphay
+
+x_crsp:                   ; C!R+  ( c -- )   store byte at [R], R + 1
+  ldx   RSP_X
+  pla
+  jsr   stat
+  pla
+  jmp   next
+
+x_crsm:                   ; C!R-  ( c -- )   R - 1, then store byte at [R]
+  ldx   RSP_X
+  pla
+  tay
+  pla
+  jmp   _rsm
+
+x_rsm:                    ; !R-  ( x -- )    R - 2, then store the cell at [R]
+  ldx   RSP_X
+  jsr   decz
+  pla
+  tay
+  pla
+  sta   (0,x)
+_rsm:
+  jsr   decz
+  tya
+  sta   (0,x)
+  jmp   next
+
+x_k:                      ; K  ( -- x )   the THIRD R-stack element
+  ldx   RSP_X
+  inx
+  inx
+  bmi   xk_a
+  ldx   #128
+xk_a:
+  inx
+  inx
+  bmi   xk_a2
+  ldx   #128
+xk_a2:
+  lda   1,x
+  ldy   0,x
+  jmp   nxphay
+
+x_ex:                     ; EX  exchange pc (next cell) with the top of the R-stack
+  ldx   RSP_X
+  lda   pc_hi
+  ldy   1,x
+  sta   1,x
+  sty   pc_hi
+  lda   pc_y
+  ldy   0,x
+  sta   0,x
+  sty   pc_y
+  jmp   next
+
+x_pmul:                 ; +*  ( nxt top count -- nxt' top' )  count steps of 32-bit shift-right/add
+  pla
+  and  #31
+  tay
+  pla
+  tya
+  beq  _done            ; count 0 = no-op
+  pla
+  sta  tmp
+  pla
+  sta  tmph
+  tsx
+  inx                   ; $100,x = NXT_LO  $101,x = NXT_HI
+pm_lp:
+  lda  $100,x
+  lsr  a                ; C = multiplier bit 0
+  bcc  pm_shift
+  clc
+  lda  tmp
+  adc  ar_lo
+  sta  tmp
+  lda  tmph
+  adc  ar_hi
+  sta  tmph
+pm_shift:
+  ror  tmph             ; 32-bit TOP:NXT shifted right, carry in at top
+  ror  tmp
+  ror  $101,x
+  ror  $100,x
+  dey
+  bne  pm_lp
+tmp_back:
+  lda  tmph
+  pha
+  lda  tmp
+  pha
+_done:
+  jmp  next
+
+x_sdiv:                 ; -/  ( nxt top count -- nxt' top' )  count steps of restoring division
+  pla
+  and  #31
+  tay
+  pla
+  tya
+  beq  _done
+  pla
+  sta  tmp
+  pla
+  sta  tmph
+  tsx
+  inx
+sd_lp:
+  asl  $100,x             ; NXT_LO
+  rol  $101,x             ; NXT_HI
+  rol  tmp                ; TOP_LO
+  rol  tmph               ; TOP_HI    (C = bit shifted out)
+  bcs  sd_sub
+  lda  tmph
+  cmp  ar_hi
+  bcc  sd_next            ; TOP < AREG
+  bne  sd_sub
+  lda  tmp
+  cmp  ar_lo
+  bcc  sd_next
+sd_sub:
+  sec
+  lda  tmp
+  sbc  ar_lo
+  sta  tmp
+  lda  tmph
+  sbc  ar_hi
+  sta  tmph
+  inc  $100,x             ; quotient bit
+sd_next:
+  dey
+  bne  sd_lp
+  jmp  tmp_back
+
+x_cmove:                  ; CMOVE  ( src dst n -- dst+n )  ascending
+  tsx
+  jsr  get3
+  txs
+  inc  cnt_hi
+  ldx  cnt_lo
+cm_pg0:
+  txa
+  bne  cm_pg
+  dec  cnt_hi
+  beq  cm_end
+cm_pg:
+  dex
+  lda  (src_lo),y
+  sta  (dst_lo),y
+  iny
+  bne  cm_pg0
+  inc  src_hi
+  inc  dst_hi
+  jmp  cm_pg0
+cm_end:
+  clc
+  tya
+  adc  dst_lo
+  tay
+  lda  dst_hi
+  adc  #0
+  jmp  nxphay
+
+x_cmovu:                  ; CMOVE>  ( src dst_end n -- dst' )  descending; dst' = dst_end-n (PUSHMEM)
+  tsx
+  jsr  get3
+  txs
+  clc
+  lda  src_hi             ; adjust src
+  adc  cnt_hi
+  sta  src_hi
+  ldx  cnt_hi
+  inx
+  ldy  cnt_lo             
+  beq  cu_pages
+  sec
+  lda  dst_lo             ; adjust dst
+  sbc  cnt_lo
+  sta  dst_lo
+  bcs  cu_lp
+  dec  dst_hi
+cu_lp:
+  dey
+  lda  (src_lo),y
+  sta  (dst_lo),y
+  tya
+  bne  cu_lp
+cu_pages:
+  dec  src_hi
+  dec  dst_hi
+  dex                    ; x: -> pages
+  bne  cu_lp
+  inc  dst_hi
+  lda  dst_hi
+  ldy  dst_lo
+  JMP  nxphay
+
+x_cmp:                    ; CMP  ( a1 a2 n -- 0 | a )  a = the address in a2 of the first difference
+  tsx                     ; src = a1, dst = a2
+  jsr  get3
+  txs
+  inc  cnt_hi
+  ldx  cnt_lo
+cp_pg0:
+  txa
+  bne  cp_pg
+  dec  cnt_hi
+  beq  cp_ok
+cp_pg:
+  lda  (src_lo),y
+  cmp  (dst_lo),y
+  bne  cp_diff
+  dex
+  iny
+  bne  cp_pg0
+  inc  src_hi
+  inc  dst_hi
+  jmp  cp_pg0
+cp_diff:              ; адресът в a2 на първата разлика
+  clc
+  tya
+  adc  dst_lo
+  tay
+  lda  dst_hi
+  adc  #0
+  jmp  nxphay
+cp_ok:                ; равни: 0
+  lda  #0
+  tay
+  jmp  nxphay
+
+x_pars:               ; PARS ( delim start len -- adr toklen rest )  A = първият непрочетен байт
+  tsx
+  jsr  get3           ; cnt = len, dst = start, src_lo = delim, y = 0
+  txs
+  lda  dst_lo         ; указател = dst_hi:Y (dst_lo = 0)
+  sty  dst_lo
+  tay
+  lda  #0
+  sta  tmp
+  sta  tmph           ; toklen = 0
+  ldx  cnt_lo         ; брояч = cnt_hi:X
+ps_skip:
+  txa
+  ora  cnt_hi
+  beq  ps_tok         ; буферът свърши преди токен
+  lda  (dst_lo),y
+  cmp  src_lo
+  bne  ps_tok
+  jsr  ps_adv
+  jmp  ps_skip
+ps_tok:
+  lda  dst_hi
+  pha
+  tya
+  pha                 ; началото на токена
+ps_in:
+  txa
+  ora  cnt_hi
+  beq  ps_end         ; буферът свърши в токена
+  lda  (dst_lo),y
+  cmp  src_lo
+  beq  ps_del
+  inc  tmp
+  bne  ps_in1
+  inc  tmph
+ps_in1:
+  jsr  ps_adv
+  jmp  ps_in
+ps_del:
+  jsr  ps_adv         ; поглъща един разделител
+ps_end:
+  sty  ar_lo          ; A = първият непрочетен байт
+  lda  dst_hi
+  sta  ar_hi
+  lda  tmph
+  pha
+  lda  tmp
+  pha                 ; toklen
+  lda  cnt_hi
+  pha
+  txa
+  pha                 ; rest
+  jmp  next
+ps_adv:               ; указател + 1, брояч - 1
+  iny
+  bne  pa1
+  inc  dst_hi
+pa1:
+  txa
+  bne  pa2
+  dec  cnt_hi
+pa2:
+  dex
+  rts
+
+;x_find:     ; FIND ( s t r -- h f | s 0 ) s - target; t - top of dictionary; r - regim
+            ; r.hi: 0 = no skip; 1..254 = skip k entries; $FF = compile search: "name`" then "name",
+            ;       f = 1 / 3 / 2 (the newest entry is skipped: the name being defined is not visible)
+            ; r.lo: 0 = by name (s = [len][chars]); 1..2 = s itself is the key (xt);
+            ;       3..4 = s + one more cell from the stack (xt + MTD); >= 5 = s points to the key;
+            ;       bit 7 = only entries with SSSSS = n
+            ; r.hi - cnt_hi <> 0  search after name {1 = byte; 2 = xt; else s points to target} or
+            ; sssss = 3 for: { ($82 = xt + MTD),
+            ;  ($81 = byte spetial for reverse engineering (6502,8086) using black board method 
+            ;     , for debug purpose)}
+            ; r.lo - cnt_lo <> 0  skip cnt_lo names, search then
+            ;  {0 = normal search(for exec); ($81 = for compile) }
+            ; A register: after the name (found) / the terminating 0 (not found)
+            ;   entry [ssssslll][name][xt:2] (SSSSS = bytes after the name:
+            ;  2 = xt; 3 = xt + MTD, , byte spetial , ...)
+x_find:
+  tsx
+  jsr   get3           ; cnt = r, dst = t, src = s; y=0
+  txs
+  jsr   fl_all         ; 
+  ldx  #0
+  bcc  fl_noz
+  lda  dst_hi         ; намерено: h = dst (A и Y може да са развалени)
+  ldy  dst_lo
+  bcs  fl_res         ; винаги
+fl_noz:
+  lda  dst_lo         ; A = завършващата 0
+  sta  ar_lo
+  lda  dst_hi
+  sta  ar_hi
+  lda  src_hi
+  ldy  src_lo
+fl_res:
+  pha
+  tya
+  pha
+  lda  #0
+  pha
+  txa
+  rol  a
+  pha
+  jmp  next
+
+an_next:
+  txa
+  jsr  tonext
+an_lp:                ; aftername
+  ldy  #0
+  lda  (dst_lo),y
+  beq  fl_no
+  tax                 ; x = [SSSSS LLL]
+  ldy  cnt_hi        ; len aftername
+  beq   skip_strict
+  and   #$f8
+  cmp  cnt_hi
+  bne  an_next
+skip_strict: 
+  txa
+  lsr   a
+  lsr   a
+  lsr   a
+  cmp   cnt_lo        ; len aftername
+  bcc an_next
+  ldy   cnt_lo
+  txa                 
+  jsr  aftername      ; ar = dst+1+LLL
+fl_ac:
+  dey                 ; s[n-1..0] срещу ar[n-1..0]
+  lda  (src_lo),y
+  cmp  (ar_lo),y
+  bne  an_next
+  tya
+  bne  fl_ac
+  rts   ; carry set by cmp
+  ;jmp  fl_yes
+
+fl_lpz:
+  lda   cnt_lo
+  bpl   by_len
+  tax
+  asl a
+  asl a
+  asl a
+  sta   cnt_hi        ; len aftername special
+  txa
+by_len:  
+  and   #127
+  bne   an_main
+  jmp fl_lp
+
+fl_all:             ; 
+  lda  cnt_hi         ; k за прескачане < 255
+  beq  fl_lpz
+  cmp  #255
+  beq  fl_tofcomp
+  bne   fl_skipz
+
+an_main:            ; 
+  sta   cnt_lo
+  pha
+  lda   src_lo
+  sta   tmph
+  lda   src_hi
+  sta   tmph2
+  pla
+  cmp   #5
+  bcs   no_targ
+  cmp   #3
+  bcc   only_src
+  pla
+  sta   cl_lo
+  pla
+  sta   cl_hi
+only_src:
+  lda   #0
+  sta   src_hi
+  lda   #tmph
+  sta   src_lo
+no_targ:
+  lda   tmph2
+  pha
+  lda   tmph
+  pha
+  jsr   an_lp   ; aftername search
+  pla   
+  sta   src_lo
+  pla
+  sta   src_hi
+  rts
+
+fl_next:
+  txa
+  jsr  tonext
+fl_lp:
+  ldy  #0
+  lda  (dst_lo),y
+  beq  fl_no
+  tax                 ; x = [SSSSS LLL]
+fl_name:              ; y = 0
+  and  #$07
+  cmp  (src_lo),y
+  bne  fl_next
+  tay
+fl_nc:
+  lda  (src_lo),y
+  cmp  (dst_lo),y
+  bne  fl_next
+  dey
+  bne  fl_nc
+  txa
+  jsr  aftername      ; ar = dst+1+LLL
+fl_end:
+  sec
+  rts
+
+fl_skip1?:
+  lda  (dst_lo),y     ; y = 0 
+  beq  fl_end
+  tax
+tonext:              ; x = header byte: SSSSS = bytes after the name (bits 3-7) + length LLL (bits 0-2)
+  and   #$07
+  sta   tmp
+  txa
+  lsr   a
+  lsr   a
+  lsr   a
+  sec                 ; +1 = the header byte
+  adc   tmp           ; < 256, carry clear
+  adc   dst_lo
+  sta   dst_lo
+  bcc   tonex1
+  inc   dst_hi
+fl_no:
+  clc
+tonex1:
+  rts
+
+fl_skips:
+  inc   src_lo      ; incremental counting 
+  bne   fl_skp
+  inc   src_hi
+fl_skp:
+  dec  cnt_hi
+  beq   fl_skipx
+fl_skipz:
+  jsr   fl_skip1?
+  bcc   fl_skips
+fl_skipx:
+  rts
+
+fl_tofcomp:
+  jsr  fl_skip1?
+  bcs  fl_no
+  sty  cnt_hi     ; pure name search
+  sty  cnt_lo     ; only name search
+  lda  dst_hi
+  pha
+  lda  dst_lo
+  pha
+  lda  (src_lo),y
+  tax
+  inx
+  txa
+  sta  (src_lo),y
+  jsr fl_lp
+  ldy #0
+  lda  (src_lo),y
+  tax
+  dex
+  txa
+  sta  (src_lo),y
+  pla
+  tay
+  pla
+  tax
+  bcs  fl_found
+  sty  dst_lo
+  stx  dst_hi
+  pla   ; skip ldx #0 / clc
+  tsx
+  adc  #2
+  pha
+  bcc  flcp2
+  inc  $101,x
+flcp2:
+  jsr fl_lp
+  ldx #1              ; флаг = X*2+C: 3 намерено / 2 не е
+fl_found:
+  rts
+
+;======================================================================
+; helpers
+;======================================================================
+
+incdec?:
+  iny
+  bne  ps_dec?
+  inc  dst_hi
+ps_dec?:
+  txa
+  bne  ps_s0
+  inc  cnt_hi
+ps_s0:
+  dex
+  txa
+  ora  cnt_hi
+  rts
+  
+aftername:            ;  A register = address after the name
+  and   #$07
+  sec
+aftername2:
+  adc   dst_lo
+  sta   ar_lo
+  lda   dst_hi
+  adc   #0
+  sta   ar_hi
+  rts
+
+rpop:             ; връща  A:Y
+    ldx     RSP_X
+    lda     1,x
+    ldy     0,x
+    inx
+    inx
+    bmi     RPH2
+    ldx     #128
+RPH2:
+    stx     RSP_X
+    rts
+
+pcpush:
+    lda  pc_hi
+rpush:             ; приема  A:Y
+    ldx     RSP_X
+    dex
+    dex
+    bmi     RPH1
+    ldx     #254
+RPH1:
+    sta     1,x
+    sty     0,x
+    stx     RSP_X
+    rts
+
+stat:
+    sta  (0,x)        ;store byte indirect
+    jmp  inrz
+
+ldd:
+    jsr   ldat
+    tay
+ldat:
+    lda  (0,x)        ;load indirect (rx)
+inrz:
+    inc  0,x
+    bne  inr2         ;incr 0,x
+    inc  1,x
+inr2:
+    rts
+
+decz:
+    lda  0,x
+    bne  dz1          ;decr 0,x
+    dec  1,x
+dz1:
+    dec  0,x
+    rts
+
+get3:                     ; ( src dst n -- )  -> cnt, dst, src ; y = 0
+  inx
+  lda  $100,x
+  sta  cnt_lo
+  inx
+  lda  $100,x
+  sta  cnt_hi
+get2:
+  inx
+  lda  $100,x
+  sta  dst_lo
+  inx
+  lda  $100,x
+  sta  dst_hi
+get1:
+  inx
+  lda  $100,x
+  sta  src_lo
+  inx
+  lda  $100,x
+  sta  src_hi
+  ldy  #0
+  rts
+
+;----------------------------------------------------------------------
+; rel_ofst -- 4-, 8- or 12-bit offset from CL_LO/CL_HI, sign-extended
+;             to 16 bits in X:A (hi:lo).  in: X = nibi (3,2,1)
+;----------------------------------------------------------------------
+rel_ofst:
+  cpx   #2
+  beq   rel_8
+  bcs   rel_12          ; nibi = 3
+
+rel_4:                  ; nibi = 1 -> 4 bits (N0 in CL_LO 3..0)
+  ldx   #$00
+  lda   cl_lo
+  and   #$0f
+  bit   bit3_mask       ; sign of N0
+  beq   rel_4_pos
+  ora   #$f0
+  dex
+rel_4_pos:
+  rts
+
+rel_8:                  ; nibi = 2 -> 8 bits (N1..N0 in CL_LO)
+  ldx   #$00
+  lda   cl_lo
+  bpl   rel_8_pos
+  dex
+rel_8_pos:
+  rts
+
+rel_12:                 ; nibi = 3 -> 12 bits (N2 in CL_HI 3..0, N1..N0 in CL_LO)
+  ldy   cl_lo
+  lda   cl_hi
+  and   #$0f
+  bit   bit3_mask
+  beq   rel_12_pos
+  ora   #$f0
+rel_12_pos:
+  tax
+  tya
+  rts
+
+bit3_mask:
+  db    $08
+
+to4th:      ; JSR to4th ; the thread follows the JSR (rounded up to even)
+  pla
+  clc
+  adc #2        ; ret addr = last byte of jsr -> +1 = thread, +1 more for rounding
+  and #$fe
+  tay
+  pla
+  adc #0
+  sta pc_hi
+  jmp getw      ; y even

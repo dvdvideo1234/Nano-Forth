@@ -9,5 +9,8 @@ TP7
 *.EXE
 *.UP
 ERR
-/AI_WORK/*.zip
+*.zip
 NANO
+*.txt
+*.bin
+*.bak*

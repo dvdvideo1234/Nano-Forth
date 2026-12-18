@@ -1,0 +1,19 @@
+AS65 Assembler for R6502 [1.42].  Copyright 1994-2007, Frank A. Kingswood
+88:  lda   #>tblop
+"N65FORTH.ASM",88 : Syntax error.
+126:  db   #$6c,0,0
+"N65FORTH.ASM",126 : Syntax error.
+307:  TAY
+"N65FORTH.ASM",307 : Invalid mnemonic.
+309:  TYA
+"N65FORTH.ASM",309 : Invalid mnemonic.
+346:  TAY
+"N65FORTH.ASM",346 : Invalid mnemonic.
+348:  TYA
+"N65FORTH.ASM",348 : Invalid mnemonic.
+379:  DEY
+"N65FORTH.ASM",379 : Invalid mnemonic.
+File N65FORTH.ASM, Line 388 : Undefined label RSP_X
+File N65FORTH.ASM, Line 175 : Undefined label rpop
+File N65FORTH.ASM, Line 156 : Undefined label rpush
+859 lines read, 10 errors in pass 1.
