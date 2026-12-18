@@ -120,4 +120,4 @@ def run(binfile,text,files=None,maxsteps=400_000_000,tail=False):
     except Done: pass
     return out.decode('latin1'),c
 if __name__=='__main__':
-    o,c=run(sys.argv[1],open(sys.argv[2]).read()); print(o); print('6502 instructions:',c.steps)
+    o,c=run(sys.argv[1],open(sys.argv[2],encoding='cp1251').read()); print(o); print('6502 instructions:',c.steps)

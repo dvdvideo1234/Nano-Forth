@@ -36,7 +36,7 @@ MACRO 1+    QDUP QNND QIFM QDUP QNND QRET END-CODE
 MACRO NEG   1- INVERT END-CODE
 MACRO J     QJ END-CODE
 MACRO RDROP QPOP QIF END-CODE
-MACRO R2DROP QPOP NAND QIF END-CODE   \ ( x -- ) R: ( a -- ) : maС…Р° РµРґРёРЅ R Рё РµРґРёРЅ D РµР»РµРјРµРЅС‚ (РЅР°РїСЂ. Р±СЂРѕСЏС‡Р° РЅР° FOR)
+MACRO R2DROP QPOP NAND QIF END-CODE   \ ( x -- ) R: ( a -- ) : maха един R и един D елемент (напр. брояча на FOR)
 MACRO RSKIP QRLDP QIF END-CODE
 MACRO R2SKIP QRLDP QRLDP NAND QIF END-CODE
 MACRO @     QPSH QRLDP QPOP QIF QRET END-CODE
@@ -97,17 +97,17 @@ VARIABLE FE VARIABLE ISP INIT ISP $0274 VARIABLE #LB
 \ ---------- fast block ops: pointer in R, second pointer in A (XA swaps) ----------
 : COUNT DUP 1+ SWAP C@ ;
 : ODD? DUP :` ODD 1 AND ;
-: CMP ( src dst n -- d )  \ СЃСЂР°РІРЅСЏРІР° n Р‘РђР™РўРђ; d=0 РїСЂРё СЂР°РІРµРЅСЃС‚РІРѕ
+: CMP ( src dst n -- d )  \ сравнява n БАЙТА; d=0 при равенство
    ODD? IF >R >R COUNT XR COUNT R> -
       DUP IF NIP NIP RDROP EXIT THEN DROP R> THEN U2/
-:` CMPW ( src dst n -- d )  \ СЃСЂР°РІРЅСЏРІР° n РєР»РµС‚РєРё; d=0 РїСЂРё СЂР°РІРµРЅСЃС‚РІРѕ
+:` CMPW ( src dst n -- d )  \ сравнява n клетки; d=0 при равенство
    >R A! XR FOR @R+ XA @R+ XA -
       IF R2DROP -1 EXIT THEN
    NEXT
    INVERT RDROP ;
-: CMOVE ( src dst n -- )  \ РїСЂРµРјРµСЃС‚РІР° n Р‘РђР™РўРђ
+: CMOVE ( src dst n -- )  \ премества n БАЙТА
    ODD? IF >R >R COUNT R@ C! R> 1+ R> THEN U2/
-:` MOVEW ( src dst n -- )  \ РїСЂРµРјРµСЃС‚РІР° n РєР»РµС‚РєРё
+:` MOVEW ( src dst n -- )  \ премества n клетки
    >R A! XR FOR @R+ XA !R+ XA NEXT R2DROP ;
 
 \ ---------- I/O ----------
@@ -187,7 +187,7 @@ VARIABLE FE VARIABLE ISP INIT ISP $0274 VARIABLE #LB
 : THEN` >RESOLVE ;
 : ELSE` CLOSE HERE $0001 , SWAP >RESOLVE ;
 : BEGIN` CLOSE HERE ;
-: FOR` CLOSE HERE $0001 , HERE SWAP ;  \ N FOR..NEXT = С‚РѕС‡РЅРѕ N РїСЉС‚Рё
+: FOR` CLOSE HERE $0001 , HERE SWAP ;  \ N FOR..NEXT = точно N пъти
 : UNTIL` $4000 <BR ;
 : NEXT` THEN` $8000 <BR ;
 : AGAIN` $0000 <BR ;

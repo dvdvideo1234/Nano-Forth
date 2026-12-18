@@ -54,7 +54,7 @@ ph equ $1e
 INV={'beq':'bne','bne':'beq','bcc':'bcs','bcs':'bcc','bmi':'bpl','bpl':'bmi'}
 PATCHED=[]
 def build(fixed):
-    t=open('find_user.asm').read()
+    t=open('find_user.asm',encoding='cp1251').read()
     if fixed:
         t=t.replace("fnd_next:\n  jsr   skip1\n","fnd_next:\n  txa\n  and   #7\n  jsr   skip1\n")
     full=HEAD+t+GET3W+'\nnibdone:\n  nop\n'; cnt=0
@@ -67,7 +67,7 @@ def build(fixed):
             ln=int(m.group(1)); L=full.split('\n'); op,tg=L[ln-1].split()[:2]
             L[ln-1]='  %s   rng%d\n  jmp   %s\nrng%d:'%(INV[op],cnt,tg,cnt); cnt+=1; PATCHED.append((op,tg)); full='\n'.join(L)
 sp=importlib.util.spec_from_file_location('nf','/home/claude/proto/nibforth.py'); nf=importlib.util.module_from_spec(sp); sp.loader.exec_module(nf)
-x=nf.build(open('/home/claude/proto/kernel.f').read(),base=0x4CC)
+x=nf.build(open('/home/claude/proto/kernel.f',encoding='cp1251').read(),base=0x4CC)
 a=x.latest; names=[]
 while x.mem[a]:
     n=x.mem[a]&31; names.append((bytes(x.mem[a+1:a+1+n]).decode('latin1'),x.mem[a+1+n]|x.mem[a+2+n]<<8)); a+=n+3

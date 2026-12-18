@@ -214,6 +214,6 @@ def build(src,base=0x1000,dtop=0x8000):
     x.finish('COLD')
     return x
 if __name__=='__main__':
-    x=build(open(sys.argv[1]).read())
+    x=build(open(sys.argv[1],encoding='cp1251').read())
     open(sys.argv[2],'wb').write(x.image())
     print('image',hex(x.base),'-',hex(x.end),x.end-x.base,'bytes')

@@ -35,7 +35,7 @@ MACRO 1+    Q1P END-CODE
 MACRO NEG   1- INVERT END-CODE
 MACRO K     QK END-CODE
 MACRO RDROP QRDROP END-CODE
-MACRO R2DROP QRDROP QDROP END-CODE   \ ( x -- ) R: ( a -- ) : maС…Р° РµРґРёРЅ R Рё РµРґРёРЅ D РµР»РµРјРµРЅС‚ (РЅР°РїСЂ. Р±СЂРѕСЏС‡Р° РЅР° FOR-)
+MACRO R2DROP QRDROP QDROP END-CODE   \ ( x -- ) R: ( a -- ) : maха един R и един D елемент (напр. брояча на FOR-)
 MACRO RSKIP QRLDP QDROP END-CODE
 MACRO R2SKIP QRLDP QRLDP NAND QDROP END-CODE
 MACRO @     QPSH QRLDP QPOP QDROP END-CODE
@@ -56,8 +56,8 @@ MACRO !R+   QRSTP QRET END-CODE
 MACRO XR    QXR QRET END-CODE
 MACRO (DO)  QPSH QXR QPOP QPSH QPSH QRET END-CODE
 
-: J K ;   \ K = 3-С‚Рё РµР»РµРјРµРЅС‚ РЅР° R; РёР·РІРёРєР°РЅР°, J РґР°РІР° 2-СЂРёСЏ РµР»РµРјРµРЅС‚ РЅР° РІРёРєР°С‰РёСЏ
-: I J ;   \ I = РІСЉСЂС…СЉС‚ РЅР° R РЅР° РІРёРєР°С‰РёСЏ
+: J K ;   \ K = 3-ти елемент на R; извикана, J дава 2-рия елемент на викащия
+: I J ;   \ I = върхът на R на викащия
 : - NEG + ;
 : OR  DUP NAND >R XR R> DUP NAND NAND ;
 : 2DUP OVER OVER ;
@@ -98,9 +98,9 @@ VARIABLE FE VARIABLE ISP INIT ISP $0274 VARIABLE #LB
 : / /MOD NIP ;
 : MOD /MOD DROP ;
 
-\ TIMES  ( xt n -- )  РёР·РїСЉР»РЅСЏРІР° xt n РїСЉС‚Рё
-\ TIMES| ( n -- )     РёР·РїСЉР»РЅСЏРІР° n РїСЉС‚Рё РѕСЃС‚Р°С‚СЉРєР° РѕС‚ РІРёРєР°С‰Р°С‚Р° РґСѓРјР°, РїРѕСЃР»Рµ РёР·Р»РёР·Р° Рё РѕС‚ РЅРµСЏ
-\   XR DUP XR >R: РєРѕРїРёРµ РЅР° РїСЂРѕРґСЉР»Р¶РµРЅРёРµС‚Рѕ РЅР° D, Р±СЂРѕСЏС‡СЉС‚ РїРѕРґ РЅРµРіРѕ РЅР° R (Р±РµР· J); 0 TIMES| РЅРµ РёР·РїСЉР»РЅСЏРІР° РЅРёС‰Рѕ
+\ TIMES  ( xt n -- )  изпълнява xt n пъти
+\ TIMES| ( n -- )     изпълнява n пъти остатъка от викащата дума, после излиза и от нея
+\   XR DUP XR >R: копие на продължението на D, броячът под него на R (без J); 0 TIMES| не изпълнява нищо
 : TIMES >R XR : TIMES| FOR- XR DUP XR >R EXECUTE R> NEXT- DROP RDROP ;
 
 : (LOOP) R> R> R> SWAP 1+ SWAP 2DUP XOR
@@ -108,12 +108,12 @@ VARIABLE FE VARIABLE ISP INIT ISP $0274 VARIABLE #LB
 
 \ ---------- fast block ops: pointer in R, second pointer in A (XA swaps) ----------
 : COUNT DUP 1+ SWAP C@ ;
-: CMP ( src dst n -- d )  \ СЃСЂР°РІРЅСЏРІР° n Р‘РђР™РўРђ; d=0 РїСЂРё СЂР°РІРµРЅСЃС‚РІРѕ
+: CMP ( src dst n -- d )  \ сравнява n БАЙТА; d=0 при равенство
    >R BEGIN R@ WHILE
       OVER C@ OVER C@ - ?DUP IF NIP NIP RDROP EXIT THEN
       1+ SWAP 1+ SWAP R> 1- >R
    REPEAT 2DROP RDROP 0 ;
-: CMPW ( src dst n -- d )  \ СЃСЂР°РІРЅСЏРІР° n РєР»РµС‚РєРё; d=0 РїСЂРё СЂР°РІРµРЅСЃС‚РІРѕ
+: CMPW ( src dst n -- d )  \ сравнява n клетки; d=0 при равенство
    >R BEGIN R@ WHILE
       OVER @ OVER @ - IF 2DROP RDROP -1 EXIT THEN
       2 + SWAP 2 + SWAP R> 1- >R
@@ -144,17 +144,17 @@ VARIABLE FE VARIABLE ISP INIT ISP $0274 VARIABLE #LB
    REPEAT DROP ;
 : MORE >IN @ #SRC @ < ;
 : CH SRC @ >IN @ + C@ ;
-: WORD ( -- wbuf )  \ PARS (РјР°С€РёРЅРµРЅ РєРѕРґ, РєР°РєС‚Рѕ РІСЉРІ VM65); РёРјРµРЅР°С‚Р° СЃР° С‡СѓРІСЃС‚РІРёС‚РµР»РЅРё РєСЉРј СЂРµРіРёСЃС‚СЉСЂР°
+: WORD ( -- wbuf )  \ PARS (машинен код, както във VM65); имената са чувствителни към регистъра
    32 SRC @ >IN @ + #SRC @ >IN @ - (PARS)    ( adr len rest )
-   DROP 2DUP + SRC @ - >IN !  80 MIN               \ >IN = С‚РѕС‡РЅРѕ СЃР»РµРґ РёРјРµС‚Рѕ (,STR СЂР°Р·С‡РёС‚Р° РЅР° С‚РѕРІР°)
-   DUP WBUF C!  WBUF 1+ SWAP CMOVE  96 A@ C!  WBUF ;   \ A = СЃР»РµРґ РёРјРµС‚Рѕ -> "`" Р·Р° +TICK
+   DROP 2DUP + SRC @ - >IN !  80 MIN               \ >IN = точно след името (,STR разчита на това)
+   DUP WBUF C!  WBUF 1+ SWAP CMOVE  96 A@ C!  WBUF ;   \ A = след името -> "`" за +TICK
 : +TICK WBUF C@ 1+ WBUF C! ;
 : -TICK WBUF C@ 1- WBUF C! ;
 
 \ ---------- dictionary search (exact name; 16-bit compare) ----------
 : >XT DUP C@ $1F AND + 1+ @ ;
 : NEXTE DUP C@ DUP $1F AND 3 + SWAP $E0 AND $60 = IF 2 + THEN + ;
-: FIND WBUF LATEST @ (FIND) IF FE ! A@ @ 1 ELSE DROP 0 THEN ;   \ A = СЃР»РµРґ РёРјРµС‚Рѕ = xt
+: FIND WBUF LATEST @ (FIND) IF FE ! A@ @ 1 ELSE DROP 0 THEN ;   \ A = след името = xt
 : FIND-ANY FIND IF 1 EXIT THEN +TICK FIND IF 1 EXIT THEN -TICK 0 ;
 
 \ ---------- compiler ----------
@@ -199,7 +199,7 @@ VARIABLE FE VARIABLE ISP INIT ISP $0274 VARIABLE #LB
 : THEN` >RESOLVE ;
 : ELSE` CLOSE HERE $0001 , SWAP >RESOLVE ;
 : BEGIN` CLOSE HERE ;
-: FOR-` CLOSE HERE $0001 , HERE SWAP ;  \ N FOR- .. NEXT- = С‚РѕС‡РЅРѕ N РїСЉС‚Рё, Р±СЂРѕСЏС‡СЉС‚ Рµ РЅР° D-СЃС‚РµРєР° (IF-)
+: FOR-` CLOSE HERE $0001 , HERE SWAP ;  \ N FOR- .. NEXT- = точно N пъти, броячът е на D-стека (IF-)
 : UNTIL` $4000 <BR ;
 : NEXT-` THEN` $8000 <BR ;
 : AGAIN` $0000 <BR ;
@@ -231,7 +231,7 @@ VARIABLE FE VARIABLE ISP INIT ISP $0274 VARIABLE #LB
 : HEADER CLOSE WORD DROP ALIGN HERE (HEADER) ;
 : DOCON R> @ ;
 : : CLOSE HERE SAVEDP ! LATEST @ SAVELAT ! HEADER 1 STATE ! ;
-: :` HEADER ;   \ :` = ":" РїСЂРё РєРѕРјРїРёР»Р°С†РёСЏ: РЅРѕРІ РІС…РѕРґ РІ СЃСЉС‰Р°С‚Р° РґСѓРјР° (РїСЂРѕРїР°РґР°РЅРµ), Р±РµР· ";"
+: :` HEADER ;   \ :` = ":" при компилация: нов вход в същата дума (пропадане), без ";"
 : ;` 12 OP, 0 STATE ! ;
 : CREATE HEADER ['] DOVAR CALL, ;
 : ' WORD DROP FIND-ANY 0= IF ERR 0 THEN ;

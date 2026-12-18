@@ -302,8 +302,8 @@ n_rdrop:                  ; QRDROP  R: ( x -- )
   jsr   rpop
   jmp   nibdone
 
-n_xor:                    ; QXOR  ( a b -- a^b )   pla РїСЉСЂРІРѕ: Р°РґСЂРµСЃРёС‚Рµ РѕСЃС‚Р°РІР°С‚ РІ $01xx
-  pla                     ;   Рё РїСЂРё РїСЂР°Р·РµРЅ СЃС‚РµРє (РЅРµ РЅР°СЃС‚СЉРїРІР° TIB РІ $02xx)
+n_xor:                    ; QXOR  ( a b -- a^b )   pla първо: адресите остават в $01xx
+  pla                     ;   и при празен стек (не настъпва TIB в $02xx)
   tsx
   inx
   inx
@@ -314,7 +314,7 @@ n_xor:                    ; QXOR  ( a b -- a^b )   pla РїСЉСЂРІРѕ: Р°РґСЂРµСЃРёС
   sta   $0101,x
   jmp   nibdone
 
-n_inc1:                   ; Q1P  ( n -- n+1 )   inx: $100,x/$101,x - РЅРµ РёР·Р»РёР·Р° РѕС‚ $01xx
+n_inc1:                   ; Q1P  ( n -- n+1 )   inx: $100,x/$101,x - не излиза от $01xx
   tsx
   inx
   inc   $100,x
@@ -324,33 +324,33 @@ inc1_e:
   jmp   nibdone
 
 n_ifm:
-  ; РїСЉСЂРІРѕ 1- (16-Р±РёС‚РѕРІ РґРµРєСЂРµРјРµРЅС‚ РЅР° TOP), РїРѕСЃР»Рµ СѓСЃР»РѕРІРµРЅ РїСЂРµС…РѕРґ/РѕР±С…РѕРґ
+  ; първо 1- (16-битов декремент на TOP), после условен преход/обход
   pla                 ; top_lo
-  tsx                 ; X СЃРѕС‡Рё РїРѕРґ top_hi ($0101,x = top_hi)
+  tsx                 ; X сочи под top_hi ($0101,x = top_hi)
   sec
   sbc   #$01          ; lo - 1
-  pha                 ; РІСЂСЉС‰Р° РЅРѕРІРёСЏ top_lo, SP РѕСЃС‚Р°РІР° Р±Р°Р»Р°РЅСЃРёСЂР°РЅ
-  bcs   _no_decrhi    ; РЅСЏРјР° Р·Р°РµРј -> РЅРµ РЅР°РјР°Р»СЏРІР° hi
-  dec   $0101,x       ; РёРјР° Р·Р°РµРј -> hi - 1
+  pha                 ; връща новия top_lo, SP остава балансиран
+  bcs   _no_decrhi    ; няма заем -> не намалява hi
+  dec   $0101,x       ; има заем -> hi - 1
 _no_decrhi:
-  lda   $0101,x       ; РЅРѕРІ top_hi СЃР»РµРґ 1-
-  bpl   n_jmp         ; РїСЂРµСЃРєР°С‡Р° Р±Р»РѕРєР° РїСЂРё >= 0
-n_skip:               ; РІР»РёР·Р° РІ Р±Р»РѕРєР° РїСЂРё < 0
+  lda   $0101,x       ; нов top_hi след 1-
+  bpl   n_jmp         ; прескача блока при >= 0
+n_skip:               ; влиза в блока при < 0
   jmp   next
 
-n_bios:           ; РЅРёР±СЉР» 0:  -> JMP РєСЉРј 6502 РєРѕРґР°  (PC_HI:PCY)
-  lda   pcy           ; y = pcy, РєР°РєС‚Рѕ РїСЂРё РЅРѕСЂРјР°Р»РµРЅ РІС…РѕРґ РІ РїСЂРёРјРёС‚РёРІ
-  sta   tmp           ; tmp:tmp2 = pc_hi:pcy = РєРѕРґСЉС‚ СЃР»РµРґ (;#
+n_bios:           ; нибъл 0:  -> JMP към 6502 кода  (PC_HI:PCY)
+  lda   pcy           ; y = pcy, както при нормален вход в примитив
+  sta   tmp           ; tmp:tmp2 = pc_hi:pcy = кодът след (;#
   lda   pc_hi
   sta   tmph
-  jsr   rpop          ; РЅРѕРІРёСЏС‚ pc = Р°РґСЂРµСЃР° Р·Р° РІСЂСЉС‰Р°РЅРµ (a:y)
+  jsr   rpop          ; новият pc = адреса за връщане (a:y)
   sta   pc_hi
-  sty   pcy           ; y = pcy, РєР°РєС‚Рѕ РїСЂРё РЅРѕСЂРјР°Р»РµРЅ РІС…РѕРґ РІ РїСЂРёРјРёС‚РёРІ
-  jmp   (tmp)     ; РјР°С€РёРЅРЅРёСЏС‚ РєРѕРґ СЃРµ РІСЂСЉС‰Р° СЃ jmp next (РєСЂР°Р№ РЅР° РґСѓРјР°С‚Р°) / JMP next / JSR to4th
+  sty   pcy           ; y = pcy, както при нормален вход в примитив
+  jmp   (tmp)     ; машинният код се връща с jmp next (край на думата) / JMP next / JSR to4th
 
   align
 bios:
-  dw  $6E25         ; DUP 1+ DROP IF: IF РІ СЃР»РѕС‚ 0 РІР·РёРјР° adr РІ cnt -> РјР°С€РёРЅРЅРёСЏС‚ РєРѕРґ РїРѕ-РґРѕР»Сѓ
+  dw  $6E25         ; DUP 1+ DROP IF: IF в слот 0 взима adr в cnt -> машинният код по-долу
   pla
   tay
   pla
@@ -434,7 +434,7 @@ x_sta:                    ; A!  ( a -- )
   jmp   next
 
 x_ult:                    ; U<  ( a b -- f )   f = -1 if a < b (unsigned), else 0
-  pla                     ; b lo   (pla РїСЉСЂРІРѕ - РЅРµ РёР·Р»РёР·Р° РѕС‚ $01xx)
+  pla                     ; b lo   (pla първо - не излиза от $01xx)
   sta   tmp
   pla                     ; b hi
   sta   tmph              ; 
@@ -444,7 +444,7 @@ x_ult:                    ; U<  ( a b -- f )   f = -1 if a < b (unsigned), else 
   sbc   tmph              ; C = 0 <=> a < b
 carry_f:
   lda   #0
-  sbc   #0                ; $FF РїСЂРё a < b, РёРЅР°С‡Рµ 0
+  sbc   #0                ; $FF при a < b, иначе 0
   pha
   pha
   jmp   next
@@ -758,7 +758,7 @@ x_find:
   jsr  get3           ; cnt = r, dst = t, src = s; y=0
   txs
 fl_skip:
-  lda  cnt_hi         ; k Р·Р° РїСЂРµСЃРєР°С‡Р°РЅРµ < 255
+  lda  cnt_hi         ; k за прескачане < 255
   beq  fl_lpz
   dec  cnt_hi
   lda  (dst_lo),y     ; y = 0 
@@ -808,7 +808,7 @@ fl_tofcomp:
 to_res:
   bcs  fl_res
 fl_noz:
-  lda  dst_lo         ; A = Р·Р°РІСЉСЂС€РІР°С‰Р°С‚Р° 0
+  lda  dst_lo         ; A = завършващата 0
   sta  ar_lo
   lda  dst_hi
   sta  ar_hi
@@ -914,7 +914,7 @@ skip_strict:
   txa                 
   jsr  aftername      ; ar = dst+1+LLL
 fl_ac:
-  dey                 ; s[n-1..0] СЃСЂРµС‰Сѓ ar[n-1..0]
+  dey                 ; s[n-1..0] срещу ar[n-1..0]
   lda  (src_lo),y
   cmp  (ar_lo),y
   bne  an_next
@@ -967,7 +967,7 @@ aftername2:
   sta   ar_hi
   rts
 
-rpop:             ; РІСЂСЉС‰Р°  A:Y
+rpop:             ; връща  A:Y
     ldx     RSP_X
     lda     1,x
     ldy     0,x
@@ -981,7 +981,7 @@ RPH2:
 
 pcpush:
     lda  pc_hi
-rpush:             ; РїСЂРёРµРјР°  A:Y
+rpush:             ; приема  A:Y
     ldx     RSP_X
     dex
     dex

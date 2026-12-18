@@ -43,7 +43,7 @@ phay:
 nibdone:
   nop
 '''
-code=HEAD+open('handlers.asm').read()+TAIL
+code=HEAD+open('handlers.asm',encoding='cp1251').read()+TAIL
 org,b,sym=asm6502.assemble(code)
 print('handler bytes: primary',sym['x_lda']-sym['n_drop'],'extended',sym['rpop']-sym['x_lda'])
 random.seed(3); bad=0; n=0

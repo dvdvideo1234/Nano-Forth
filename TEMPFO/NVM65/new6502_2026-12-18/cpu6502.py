@@ -1,3 +1,4 @@
+# -*- coding: cp1251 -*-
 # cpu6502.py - small 6502 interpreter (the subset used by N65FORTH.src) + runner for N65FORTH.bin
 import sys, asm6502
 OP={}
@@ -31,7 +32,7 @@ class CPU:
     def push(s,v): s.m[0x100+s.S]=v&255; s.S=(s.S-1)&255
     def pull(s): s.S=(s.S+1)&255; return s.m[0x100+s.S]
     def step(s):
-        if s.bios and 0xF000<=s.pc<=0xF01F:            # BIOS: РІСЃРµРєРё РїСЂРµС…РѕРґ РєСЉРј $F000-$F00F (JSR, JMP (ind)) - A:Y -> A:Y, РїРѕСЃР»Рµ RTS
+        if s.bios and 0xF000<=s.pc<=0xF01F:            # BIOS: всеки преход към $F000-$F00F (JSR, JMP (ind)) - A:Y -> A:Y, после RTS
             s.steps+=1; v=s.bios(s.pc,(s.A<<8)|s.Y)&0xFFFF; s.A=s.f(v>>8); s.Y=v&255
             lo=s.pull(); hi=s.pull(); s.pc=((hi<<8)|lo)+1&0xFFFF; return
         s.steps+=1; o=s.fetch(); mn,md=OP[o]
@@ -114,4 +115,4 @@ def run(binfile,text,files=None,maxsteps=400_000_000,tail=False):
     except (Done,host.Done): pass
     return h.out.decode('latin1'),c
 if __name__=='__main__':
-    o,c=run(sys.argv[1],open(sys.argv[2]).read()); print(o); print('6502 instructions:',c.steps)
+    o,c=run(sys.argv[1],open(sys.argv[2],encoding='cp1251').read()); print(o); print('6502 instructions:',c.steps)

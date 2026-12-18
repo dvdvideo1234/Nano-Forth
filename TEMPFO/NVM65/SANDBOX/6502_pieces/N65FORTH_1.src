@@ -48,7 +48,7 @@ rspbtm  equ  $80    ; circular return stack bottom - 128 bytes
         org  $0300
 
 tblop:
-        dw    n_jmp0             ;  0   QJMP  ((> ; РєР»РµС‚РєР° $0001 = РїСЂРµС…РѕРґ РєСЉРј РјР°С€РёРЅРµРЅ РєРѕРґ СЃР»РµРґ РЅРµСЏ)
+        dw    n_jmp0             ;  0   QJMP  ((> ; клетка $0001 = преход към машинен код след нея)
         dw    n_p2div            ;  1   QP2D   +2/
         dw    n_drop             ;  2   QDROP
         dw    n_nand             ;  3   QNND   nand
@@ -301,8 +301,8 @@ n_rdrop:                  ; QRDROP  R: ( x -- )
   jsr   rpop
   jmp   nibdone
 
-n_xor:                    ; QXOR  ( a b -- a^b )   pla РїСЉСЂРІРѕ: Р°РґСЂРµСЃРёС‚Рµ РѕСЃС‚Р°РІР°С‚ РІ $01xx
-  pla                     ;   Рё РїСЂРё РїСЂР°Р·РµРЅ СЃС‚РµРє (РЅРµ РЅР°СЃС‚СЉРїРІР° TIB РІ $02xx)
+n_xor:                    ; QXOR  ( a b -- a^b )   pla първо: адресите остават в $01xx
+  pla                     ;   и при празен стек (не настъпва TIB в $02xx)
   tsx
   inx
   inx
@@ -313,7 +313,7 @@ n_xor:                    ; QXOR  ( a b -- a^b )   pla РїСЉСЂРІРѕ: Р°РґСЂРµСЃРёС
   sta   $0101,x
   jmp   nibdone
 
-n_inc1:                   ; Q1P  ( n -- n+1 )   inx: $100,x/$101,x - РЅРµ РёР·Р»РёР·Р° РѕС‚ $01xx
+n_inc1:                   ; Q1P  ( n -- n+1 )   inx: $100,x/$101,x - не излиза от $01xx
   tsx
   inx
   inc   $100,x
@@ -323,18 +323,18 @@ inc1_e:
   jmp   nibdone
 
 n_ifm:
-  ; РїСЉСЂРІРѕ 1- (16-Р±РёС‚РѕРІ РґРµРєСЂРµРјРµРЅС‚ РЅР° TOP), РїРѕСЃР»Рµ СѓСЃР»РѕРІРµРЅ РїСЂРµС…РѕРґ/РѕР±С…РѕРґ
+  ; първо 1- (16-битов декремент на TOP), после условен преход/обход
   pla                 ; top_lo
-  tsx                 ; X СЃРѕС‡Рё РїРѕРґ top_hi ($0101,x = top_hi)
+  tsx                 ; X сочи под top_hi ($0101,x = top_hi)
   sec
   sbc   #$01          ; lo - 1
-  pha                 ; РІСЂСЉС‰Р° РЅРѕРІРёСЏ top_lo, SP РѕСЃС‚Р°РІР° Р±Р°Р»Р°РЅСЃРёСЂР°РЅ
-  bcs   _no_decrhi    ; РЅСЏРјР° Р·Р°РµРј -> РЅРµ РЅР°РјР°Р»СЏРІР° hi
-  dec   $0101,x       ; РёРјР° Р·Р°РµРј -> hi - 1
+  pha                 ; връща новия top_lo, SP остава балансиран
+  bcs   _no_decrhi    ; няма заем -> не намалява hi
+  dec   $0101,x       ; има заем -> hi - 1
 _no_decrhi:
-  lda   $0101,x       ; РЅРѕРІ top_hi СЃР»РµРґ 1-
-  bpl   n_jmp         ; РїСЂРµСЃРєР°С‡Р° Р±Р»РѕРєР° РїСЂРё >= 0
-n_skip:               ; РІР»РёР·Р° РІ Р±Р»РѕРєР° РїСЂРё < 0
+  lda   $0101,x       ; нов top_hi след 1-
+  bpl   n_jmp         ; прескача блока при >= 0
+n_skip:               ; влиза в блока при < 0
   jmp   next
 
 n_if:
@@ -344,7 +344,7 @@ n_if:
   ora  tmp        ; zero test
   bne   n_skip
 
-n_jmp0:           ; РЅРёР±СЉР» 0: РІ СЃР»РѕС‚ 3 СЃ РїРѕР»Рµ 0 (РєР»РµС‚РєР° $0001) -> JMP РєСЉРј 6502 РєРѕРґР° СЃР»РµРґ РєР»РµС‚РєР°С‚Р° (PC_HI:PCY)
+n_jmp0:           ; нибъл 0: в слот 3 с поле 0 (клетка $0001) -> JMP към 6502 кода след клетката (PC_HI:PCY)
   ldx   nibi
   cpx   #3
   bne   n_jmp
@@ -356,7 +356,7 @@ n_jmp0:           ; РЅРёР±СЉР» 0: РІ СЃР»РѕС‚ 3 СЃ РїРѕР»Рµ 0 (РєР»РµС‚РєР° $000
   sta   tmp
   lda   pc_hi
   sta   tmpH
-  jmp   (tmp)     ; РјР°С€РёРЅРЅРёСЏС‚ РєРѕРґ СЃРµ РІСЂСЉС‰Р° СЃ JMP do_ret (РєСЂР°Р№ РЅР° РґСѓРјР°С‚Р°) / JMP next / JSR to4th
+  jmp   (tmp)     ; машинният код се връща с JMP do_ret (край на думата) / JMP next / JSR to4th
 n_jmp:
   ldx   nibi      ; nibnum is in x
   beq   n_skip    ; if nibnum=0
@@ -419,7 +419,7 @@ x_sta:                    ; A!  ( a -- )
   jmp   nibdone
 
 x_ult:                    ; U<  ( a b -- f )   f = -1 if a < b (unsigned), else 0
-  pla                     ; b lo   (pla РїСЉСЂРІРѕ - РЅРµ РёР·Р»РёР·Р° РѕС‚ $01xx)
+  pla                     ; b lo   (pla първо - не излиза от $01xx)
   sta   tmp
   pla                     ; b hi
   sta   tmpH
@@ -430,7 +430,7 @@ x_ult:                    ; U<  ( a b -- f )   f = -1 if a < b (unsigned), else 
   lda   $101,x
   sbc   tmpH              ; C = 0 <=> a < b
   lda   #0
-  sbc   #0                ; $FF РїСЂРё a < b, РёРЅР°С‡Рµ 0
+  sbc   #0                ; $FF при a < b, иначе 0
   sta   $100,x
   sta   $101,x
   jmp   nibdone
@@ -892,7 +892,7 @@ fnd_res:
 ; helpers
 ;======================================================================
 
-rpop:             ; РІСЂСЉС‰Р°  A:Y
+rpop:             ; връща  A:Y
     ldx     RSP_X
     lda     1,x
     ldy     0,x
@@ -906,7 +906,7 @@ RPH2:
 
 pcpush:
     lda  pc_hi
-rpush:             ; РїСЂРёРµРјР°  A:Y
+rpush:             ; приема  A:Y
     ldx     RSP_X
     dex
     dex

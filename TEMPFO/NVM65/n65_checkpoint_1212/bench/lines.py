@@ -1,5 +1,5 @@
 import sys; sys.argv=['x']
-exec(open('bench.py',encoding='utf-8').read().split('def main():')[0])
+exec(open('bench.py',encoding='cp1251').read().split('def main():')[0])
 L=['Z',' '.join(['DUP DROP']*12),' '.join(['1 DROP']*12),' '.join(['12345 DROP']*12)]
 text=': Z ;\r1\r'+'\r'.join(L)+'\r\r'
 o1,e1=run_nvm(text); t1=lines_timing(e1,0)[2:]

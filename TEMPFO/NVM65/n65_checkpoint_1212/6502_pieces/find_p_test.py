@@ -10,13 +10,13 @@ len_lo equ $1d
 len_hi equ $1e
   org $2000
 '''
-code=HEAD+open('find_p.asm').read()+'\nnibdone:\n  nop\n'
+code=HEAD+open('find_p.asm',encoding='cp1251').read()+'\nnibdone:\n  nop\n'
 org,b,sym=asm6502.assemble(code)
 print('FIND bytes:',sym['nibdone']-sym['p_find'])
 import sys; sys.path.insert(0,'/home/claude/proto')
 import importlib.util
 sp=importlib.util.spec_from_file_location('nf','/home/claude/proto/nibforth.py'); nf=importlib.util.module_from_spec(sp); sp.loader.exec_module(nf)
-x=nf.build(open('/home/claude/proto/kernel.f').read(),base=0x4CC)
+x=nf.build(open('/home/claude/proto/kernel.f',encoding='cp1251').read(),base=0x4CC)
 a=x.latest; names=[]
 while x.mem[a]:
     n=x.mem[a]&31; names.append((bytes(x.mem[a+1:a+1+n]).decode('latin1'),x.mem[a+1+n]|x.mem[a+2+n]<<8)); a+=n+3
