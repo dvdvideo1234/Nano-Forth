@@ -3,7 +3,7 @@ sys.path.insert(0,'../new6502')
 import asm6502
 from py65.devices.mpu6502 import MPU
 from py65.memory import ObservableMemory
-src=open('../new6502/N65FORTH.src',encoding='utf-8').read()
+src=open('../new6502/N65FORTH.src',encoding='cp1251').read()
 org,vm,sym=asm6502.assemble(src+'\n  align 2\nforth:\n')
 labs=sorted((a,n) for n,a in sym.items() if 0x300<=a<0x802 and not n.startswith(('_','.')))
 addrs=[a for a,_ in labs]

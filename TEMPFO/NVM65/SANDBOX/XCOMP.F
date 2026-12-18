@@ -1,68 +1,68 @@
-\ XCOMP.F - РєСЂРѕСЃРєРѕРјРїРёР»Р°С‚РѕСЂ РЅР° NVM: kernel.f -> РЅРѕРІ РѕР±СЂР°Р· РЅР° РєСЂР°Р№РЅРѕС‚Рѕ РјСѓ РјСЏСЃС‚Рѕ ($084C...)
-\   РґРѕРјР°РєРёРЅСЉС‚ (СЏРґСЂРѕС‚Рѕ, РєРѕРµС‚Рѕ СЂР°Р±РѕС‚Рё) Рµ РѕС‚ $3000: xt >= HBASE СЃР° РЅРµРіРѕРІРё, xt < HBASE СЃР° РЅР° С†РµР»С‚Р°
-\   С†РµР»С‚Р° СЃРµ РїРёС€Рµ РЅР°РїСЂР°РІРѕ РЅР° РєСЂР°Р№РЅРёСЏ Р°РґСЂРµСЃ (HOFS = 0); С†РµР»РµРІРёСЏС‚ СЂРµС‡РЅРёРє TT Рµ РѕС‚РґРµР»РЅР° РІРµСЂРёРіР°
-\   СѓРїРѕС‚СЂРµР±Р°:   LOAD XCOMP.F   LOAD VMSYMS.F   XCOMP kernel.f   XIMAGE SAVE РРњР•
-\   РѕС‚РґРµР»РЅРё РІРµСЂРёРіРё (СЂРµС‡РЅРёС†Рё, Р·Р°РІСЉСЂС€РІР°С‚ СЃ 0): РҐРљРћРњРџ РґСѓРјРё РїСЂРё РёРЅС‚РµСЂРїСЂРµС‚РёСЂР°РЅРµ (XVC) Рё РїСЂРё
-\   РєРѕРјРїРёР»РёСЂР°РЅРµ (XCC), РјРЅРµРјРѕРЅРёРєРё РЅР° РЅРёР±СЉР»РёС‚Рµ (XMC), РµС‚РёРєРµС‚Рё РЅР° VM-Р° (XSC)
+\ XCOMP.F - кроскомпилатор на NVM: kernel.f -> нов образ на крайното му място ($084C...)
+\   домакинът (ядрото, което работи) е от $3000: xt >= HBASE са негови, xt < HBASE са на целта
+\   целта се пише направо на крайния адрес (HOFS = 0); целевият речник TT е отделна верига
+\   употреба:   LOAD XCOMP.F   LOAD VMSYMS.F   XCOMP kernel.f   XIMAGE SAVE ИМЕ
+\   отделни вериги (речници, завършват с 0): ХКОМП думи при интерпретиране (XVC) и при
+\   компилиране (XCC), мнемоники на нибълите (XMC), етикети на VM-а (XSC)
 
-$084C VALUE TBASE                     \ РЅР°С‡Р°Р»РѕС‚Рѕ РЅР° С†РµР»РµРІРёСЏ РѕР±СЂР°Р· (РєР»РµС‚РєР° 0 = CALL COLD)
-$3000 VALUE HBASE                     \ СЏРґСЂРѕС‚Рѕ-РґРѕРјР°РєРёРЅ: xt >= HBASE СЃРµ РїСЂРµРІРµР¶РґР°С‚ РїРѕ РёРјРµ (XLATE)
-0 VALUE TT   0 VALUE TH               \ С†РµР»С‚Р°: РІСЉСЂС…СЉС‚ РЅР° СЂРµС‡РЅРёРєР°, H (РґРѕРєР°С‚Рѕ С†РµР»С‚Р° Рµ РІРєР»СЋС‡РµРЅР°, С‚Рµ СЃР° РІ T Рё H)
-0 VALUE HT   0 VALUE HH               \ РґРѕРјР°РєРёРЅСЉС‚: T Рё H, РґРѕРєР°С‚Рѕ С†РµР»С‚Р° Рµ РІРєР»СЋС‡РµРЅР°
-0 VALUE XEND  0 VALUE XDX             \ РєСЂР°СЏС‚ РЅР° РѕР±СЂР°Р·Р°; xt РЅР° DONIB РІ С†РµР»С‚Р°
+$084C VALUE TBASE                     \ началото на целевия образ (клетка 0 = CALL COLD)
+$3000 VALUE HBASE                     \ ядрото-домакин: xt >= HBASE се превеждат по име (XLATE)
+0 VALUE TT   0 VALUE TH               \ целта: върхът на речника, H (докато целта е включена, те са в T и H)
+0 VALUE HT   0 VALUE HH               \ домакинът: T и H, докато целта е включена
+0 VALUE XEND  0 VALUE XDX             \ краят на образа; xt на DONIB в целта
 
-: REGION ( n -- a ) H + DUP TO H 1- 0 OVER C! ;   \ n Р±Р°Р№С‚Р°; РїСЂР°Р·РЅР° РІРµСЂРёРіР° = Р°РґСЂРµСЃСЉС‚ РЅР° РєСЂР°Р№РЅР°С‚Р° 0
+: REGION ( n -- a ) H + DUP TO H 1- 0 OVER C! ;   \ n байта; празна верига = адресът на крайната 0
 : AREA ( n -- a ) H SWAP ALLOT ;
-0 VAR XVC  0 VAR XCC  0 VAR XMC  0 VAR XSC       \ РІСЉСЂС…РѕРІРµС‚Рµ РЅР° РІРµСЂРёРіРёС‚Рµ
+0 VAR XVC  0 VAR XCC  0 VAR XMC  0 VAR XSC       \ върховете на веригите
 512 REGION XVC !  320 REGION XCC !  400 REGION XMC !  1800 REGION XSC !
-2900 REGION VALUE TT0                 \ С†РµР»РµРІРёСЏС‚ СЂРµС‡РЅРёРє
-512 AREA VALUE XPOOL   0 VAR XPP      \ РїСѓР»: [CALL XCRRUN][k][xt..] / [CALL XEQRUN][n]
-1500 AREA VALUE XFW0   0 VAR XFP      \ РїСЂРµРїСЂР°С‚РєРё РЅР°РїСЂРµРґ: [Р°РґСЂРµСЃ][РёРјРµ 8 Р±Р°Р№С‚Р°]
-80 AREA VALUE XNB0     0 VAR XNP      \ РєСЂСЉРїРєРё: РєР»РµС‚РєР° 0 РЅР° N: = DONIB
-64 AREA VALUE XDT0     0 VAR XDP      \ DOES>: [Р·Р°РіР»Р°РІРёРµ][РєРѕРґСЉС‚ СЃР»РµРґ DOES>]
-0 VAR XNB 8 CLARY                     \ РёРјРµ СЃ Р±СЂРѕСЏС‡ (РІСЂРµРјРµРЅРЅРѕ)
+2900 REGION VALUE TT0                 \ целевият речник
+512 AREA VALUE XPOOL   0 VAR XPP      \ пул: [CALL XCRRUN][k][xt..] / [CALL XEQRUN][n]
+1500 AREA VALUE XFW0   0 VAR XFP      \ препратки напред: [адрес][име 8 байта]
+80 AREA VALUE XNB0     0 VAR XNP      \ кръпки: клетка 0 на N: = DONIB
+64 AREA VALUE XDT0     0 VAR XDP      \ DOES>: [заглавие][кодът след DOES>]
+0 VAR XNB 8 CLARY                     \ име с брояч (временно)
 0 VAR SCOLD 8 CLARY  0 VAR SH 8 CLARY  0 VAR ST 8 CLARY
-: >NM ( a -- ) TOKEN? SWAP 8 CMOVE ;  \ РёРјРµС‚Рѕ РѕС‚ РІС…РѕРґР° -> a (TBUF СЃРµ РїСЂРµР·Р°РїРёСЃРІР° РѕС‚ СЃР»РµРґРІР°С‰РёСЏ С‚РѕРєРµРЅ)
+: >NM ( a -- ) TOKEN? SWAP 8 CMOVE ;  \ името от входа -> a (TBUF се презаписва от следващия токен)
 SCOLD >NM COLD  SH >NM H  ST >NM T
 
-\ ---------- С‚СЉСЂСЃРµРЅРµ ----------
-: DFIND ( s v -- xt 1 | s 0 ) (FIND) IF DROP A@ @ 1 EXIT THEN 0 ;   \ v = РЅР°С‡Р°Р»РѕС‚Рѕ РЅР° РІРµСЂРёРіР°С‚Р°
-: XUPT ( -- ) TBUF DUP C@ BEGIN ?DUP WHILE >R 1+ DUP C@ DUP 97 123 WITHIN   \ TBUF -> РіР»Р°РІРЅРё (a..z)
+\ ---------- търсене ----------
+: DFIND ( s v -- xt 1 | s 0 ) (FIND) IF DROP A@ @ 1 EXIT THEN 0 ;   \ v = началото на веригата
+: XUPT ( -- ) TBUF DUP C@ BEGIN ?DUP WHILE >R 1+ DUP C@ DUP 97 123 WITHIN   \ TBUF -> главни (a..z)
       IF 32 - OVER C! ELSE DROP THEN R> 1- REPEAT DROP ;
-: HFINDC ( s -- xt 1 | 0 ) DUP INCB DUP HT (FIND) IF TO FE A@ @ SWAP DECB 1 EXIT THEN DROP DECB 0 ;   \ "РёРјРµ`" Сѓ РґРѕРјР°РєРёРЅР°; FE Р·Р° (OP
-: XMAC? ( xt -- f ) XNB0 BEGIN DUP XNP @ U< WHILE 2DUP @ = IF 2DROP -1 EXIT THEN 2 + REPEAT 2DROP 0 ;   \ N: РјР°РєСЂРѕСЃ?
-: TFIND ( s -- xt 1 | s 0 ) DUP INCB DUP T DFIND   \ РІ С†РµР»С‚Р°: РїСЉСЂРІРѕ N: РјР°РєСЂРѕСЃСЉС‚ "РёРјРµ`" (РєР°РєС‚Рѕ ' РІ nibforth), РїРѕСЃР»Рµ "РёРјРµ"
+: HFINDC ( s -- xt 1 | 0 ) DUP INCB DUP HT (FIND) IF TO FE A@ @ SWAP DECB 1 EXIT THEN DROP DECB 0 ;   \ "име`" у домакина; FE за (OP
+: XMAC? ( xt -- f ) XNB0 BEGIN DUP XNP @ U< WHILE 2DUP @ = IF 2DROP -1 EXIT THEN 2 + REPEAT 2DROP 0 ;   \ N: макрос?
+: TFIND ( s -- xt 1 | s 0 ) DUP INCB DUP T DFIND   \ в целта: първо N: макросът "име`" (както ' в nibforth), после "име"
    IF DUP XMAC? IF SWAP DECB 1 EXIT THEN THEN
    DROP DUP DECB T DFIND ;
-: >XNB ( h -- s ) DUP C@ 7 AND DUP XNB C! SWAP 1+ XNB 1+ ROT CMOVE XNB ;   \ РёРјРµС‚Рѕ РѕС‚ Р·Р°РіР»Р°РІРёРµ
-: XLATE ( xt -- xt' ) DUP HBASE U< IF EXIT THEN   \ xt РЅР° РґРѕРјР°РєРёРЅР° -> xt РЅР° С†РµР»С‚Р° СЃСЉСЃ СЃСЉС‰РѕС‚Рѕ РёРјРµ
+: >XNB ( h -- s ) DUP C@ 7 AND DUP XNB C! SWAP 1+ XNB 1+ ROT CMOVE XNB ;   \ името от заглавие
+: XLATE ( xt -- xt' ) DUP HBASE U< IF EXIT THEN   \ xt на домакина -> xt на целта със същото име
    DUP TARGET ! HT
    BEGIN TARGET SWAP $200 (FINDX) WHILE
       DUP >XNB T DFIND IF NIP NIP EXIT THEN DROP NEXTE
    REPEAT 2DROP -1 ABORT? ;
 
-\ ---------- Р·Р°РіР»Р°РІРёСЏ ----------
+\ ---------- заглавия ----------
 : X=: ( xt -- ) TOKEN? DROP XUPT (=:) ;
 : X=H ( -- ) CLOSE ALIGN HERE X=: ;
 : X=M ( n xt -- ) TOKEN? DROP XUPT SWAP T 1- DUP TO T C! (=:) 8 T +C! ;
-: INCH ( xt 'c -- ) T >R DUP >R @ TO T X=: T R> ! R> TO T ;   \ Р·Р°РіР»Р°РІРёРµ (РёРјРµ РѕС‚ РІС…РѕРґР°) РІСЉРІ РІРµСЂРёРіР°
-: INCH0 ( xt 'c -- ) T >R DUP >R @ TO T (=:) T R> ! R> TO T ;  \ РёРјРµС‚Рѕ Рµ РІРµС‡Рµ РІ TBUF
-: X: ( -- ) CLOSE ALIGN HERE XVC INCH >, ;     \ РҐРљРћРњРџ РґСѓРјР° РїСЂРё РёРЅС‚РµСЂРїСЂРµС‚РёСЂР°РЅРµ
-: XC: ( -- ) CLOSE ALIGN HERE XCC INCH >, ;    \ РҐРљРћРњРџ РґСѓРјР° РїСЂРё РєРѕРјРїРёР»РёСЂР°РЅРµ
-: XM ( n -- ) XMC INCH ;                        \ РјРЅРµРјРѕРЅРёРєР°
-: VMSYM ( a -- ) XSC INCH ;                     \ РµС‚РёРєРµС‚ РЅР° VM-Р°
+: INCH ( xt 'c -- ) T >R DUP >R @ TO T X=: T R> ! R> TO T ;   \ заглавие (име от входа) във верига
+: INCH0 ( xt 'c -- ) T >R DUP >R @ TO T (=:) T R> ! R> TO T ;  \ името е вече в TBUF
+: X: ( -- ) CLOSE ALIGN HERE XVC INCH >, ;     \ ХКОМП дума при интерпретиране
+: XC: ( -- ) CLOSE ALIGN HERE XCC INCH >, ;    \ ХКОМП дума при компилиране
+: XM ( n -- ) XMC INCH ;                        \ мнемоника
+: VMSYM ( a -- ) XSC INCH ;                     \ етикет на VM-а
 
-\ ---------- СЂРµР¶РёРјРё (FOUND) ----------
-: XFI ( s -- x r ) XUPT XVC @ DFIND IF 1 EXIT THEN DROP 0 ;   \ РёРЅС‚РµСЂРїСЂРµС‚РёСЂР°РЅРµ: РҐРљРћРњРџ РґСѓРјР° РёР»Рё С‡РёСЃР»Рѕ
-: XFWD ( -- ) CLOSE H XFP @ ! TBUF XFP @ 2 + 8 CMOVE XFP @ 10 + XFP ! 0 , ;   \ РїСЂРµРїСЂР°С‚РєР° РЅР°РїСЂРµРґ
-: XFC ( s -- x r ) XUPT                     \ РєРѕРјРїРёР»РёСЂР°РЅРµ
-   DUP XCC @ DFIND IF NIP 1 EXIT THEN DROP  \ РҐРљРћРњРџ РґСѓРјР° (; DOES> TO ...)
-   DUP HFINDC IF NIP 1 EXIT THEN            \ "РёРјРµ`" РЅР° РґРѕРјР°РєРёРЅР° (IF` DUP` ...)
-   DUP T DFIND IF NIP 3 EXIT THEN 2DROP    \ РґСѓРјР° РЅР° С†РµР»С‚Р°: CALL,
-   TOKN NUMBER NIP IF ['] XFWD 1 EXIT THEN 2 ;   \ С‡РёСЃР»Рѕ, РёРЅР°С‡Рµ РїСЂРµРїСЂР°С‚РєР° РЅР°РїСЂРµРґ
+\ ---------- режими (FOUND) ----------
+: XFI ( s -- x r ) XUPT XVC @ DFIND IF 1 EXIT THEN DROP 0 ;   \ интерпретиране: ХКОМП дума или число
+: XFWD ( -- ) CLOSE H XFP @ ! TBUF XFP @ 2 + 8 CMOVE XFP @ 10 + XFP ! 0 , ;   \ препратка напред
+: XFC ( s -- x r ) XUPT                     \ компилиране
+   DUP XCC @ DFIND IF NIP 1 EXIT THEN DROP  \ ХКОМП дума (; DOES> TO ...)
+   DUP HFINDC IF NIP 1 EXIT THEN            \ "име`" на домакина (IF` DUP` ...)
+   DUP T DFIND IF NIP 3 EXIT THEN 2DROP    \ дума на целта: CALL,
+   TOKN NUMBER NIP IF ['] XFWD 1 EXIT THEN 2 ;   \ число, иначе препратка напред
 : >XI ['] XFI ['] FOUND 2 + ! ;
 : >XC ['] XFC ['] FOUND 2 + ! ;
-: XCOMM? ( -- f ) XUPT TBUF XMC @ DFIND IF   \ РєРѕРјРµРЅС‚Р°СЂ \ РёР»Рё ( РІ CODE / M: / РјР°СЃРёРІ
+: XCOMM? ( -- f ) XUPT TBUF XMC @ DFIND IF   \ коментар \ или ( в CODE / M: / масив
       DUP 102 = IF DROP 0 TO LTIB -1 EXIT THEN
       103 = IF ['] ( EXECUTE -1 EXIT THEN 0 EXIT THEN DROP 0 ;
 : XTICK ( -- xt ) TOKEN? DROP XUPT TBUF TFIND IF EXIT THEN XSC @ DFIND ABORT?Z ;
@@ -79,7 +79,7 @@ SCOLD >NM COLD  SH >NM H  ST >NM T
 : XFCODE ( s -- xt 1 ) DROP ['] XCTOK 1 ;
 : >XCODE ['] XFCODE ['] FOUND 2 + ! -1 TO XLAST ;
 
-\ ---------- M: Рё РјР°СЃРёРІРё ----------
+\ ---------- M: и масиви ----------
 0 VALUE XMS  0 VALUE XBYTE
 : XMTOK ( -- ) XCOMM? IF EXIT THEN TOKN OVER C@ 59 = OVER 1 = AND IF 2DROP ALIGN >XI EXIT THEN
    H SWAP DUP >R CMOVE R> ALLOT 32 C, H XMS - 1- XMS C! ;
@@ -93,9 +93,9 @@ SCOLD >NM COLD  SH >NM H  ST >NM T
 
 \ ---------- CREATOR / EQU ----------
 : DOESC@ ( h -- a ) XDT0 BEGIN DUP XDP @ U< WHILE 2DUP @ = IF NIP 2 + @ EXIT THEN 4 + REPEAT 2DROP -1 ABORT? 0 ;
-: XCRRUN ( x -- ) R> DUP @ CLOSE ALIGN HERE OVER 1- 2* + X=:   \ x РРњР• N: [РјРµС‚РѕРґРё][xt: РѕСЃРЅРѕРІРЅРёСЏС‚][x]
+: XCRRUN ( x -- ) R> DUP @ CLOSE ALIGN HERE OVER 1- 2* + X=:   \ x ИМЕ N: [методи][xt: основният][x]
    SWAP 2 + SWAP BEGIN ?DUP WHILE >R DUP @ , 2 + R> 1- REPEAT DROP , ;
-: XCREG ( -- ) TBUF XVC @ DFIND IF DROP EXIT THEN DROP   \ VALUE CONST ... СЃР° РІРіСЂР°РґРµРЅРё: Р±РµР· РµРјСѓР»Р°С†РёСЏ
+: XCREG ( -- ) TBUF XVC @ DFIND IF DROP EXIT THEN DROP   \ VALUE CONST ... са вградени: без емулация
    XPP @ >R ['] XCRRUN R@ !
    T >XT 2 + DUP @ 1+ 2* R@ 2 + SWAP DUP >R CMOVE
    R> 2 + R@ + XPP ! R> XVC INCH0 ;
@@ -103,7 +103,7 @@ SCOLD >NM COLD  SH >NM H  ST >NM T
 : XVAL ( x set get -- ) >R CLOSE ALIGN XLATE , X=H R> XLATE , , ;
 : XMTDN ( n -- ) SAVEH CLOSE ALIGN HERE X=M >XC ;
 
-\ ---------- РҐРљРћРњРџ РґСѓРјРё РїСЂРё РёРЅС‚РµСЂРїСЂРµС‚РёСЂР°РЅРµ ----------
+\ ---------- ХКОМП думи при интерпретиране ----------
 X: \ 0 TO LTIB ;
 X: ( ['] ( EXECUTE ;
 X: : SAVEH X=H >XC ;
@@ -132,11 +132,11 @@ X: CODE X=H >XCODE ;
 X: N: X=H H XNP @ ! XNP @ 2 + XNP ! 0 , >XCODE ;
 X: M: X=H ['] DOTXT CALL, CLOSE H TO XMS 0 C, ['] XFMAC ['] FOUND 2 + ! ;
 X: EQU XPP @ >R ['] XEQRUN R@ ! R@ 2 + ! R@ 4 + XPP ! R> XCC INCH ;
-X: CREATOR TBUF T (FIND) ABORT?Z DOESC@ >R   \ xt0..xtk-1 k CREATOR РРњР• РРќРР¦
+X: CREATOR TBUF T (FIND) ABORT?Z DOESC@ >R   \ xt0..xtk-1 k CREATOR ИМЕ ИНИЦ
    X=H R> , DUP , BEGIN ?DUP WHILE SWAP , 1- REPEAT
    XCREG XTICK , ;
 
-\ ---------- РҐРљРћРњРџ РґСѓРјРё РїСЂРё РєРѕРјРїРёР»РёСЂР°РЅРµ ----------
+\ ---------- ХКОМП думи при компилиране ----------
 XC: ; 12 OP, >XI ;
 XC: ,< CLOSE >XI ;
 XC: DOES> ['] (DOES>) CALL, CLOSE T XDP @ ! H XDP @ 2 + ! XDP @ 4 + XDP ! ;
@@ -155,7 +155,7 @@ XC: (WARY 0 XARY ;
 XC: (BARY 1 XARY ;
 XC: CODE> -1 ABORT? ;
 
-\ ---------- РјРЅРµРјРѕРЅРёРєРё (CODE / N:) ----------
+\ ---------- мнемоники (CODE / N:) ----------
 0 XM QJMP  1 XM QP2D  2 XM QDROP  3 XM QNND  4 XM QIF  5 XM QXOR  6 XM QDUP  7 XM QPOP
 8 XM QIFM  9 XM QRSTP  10 XM QPSH  11 XM QRLDP  12 XM QRET  13 XM QXR  14 XM Q1P  15 XM QRDROP
 0 XM (>  4 XM (IF  8 XM (IF-  12 XM (X
@@ -163,18 +163,18 @@ XC: CODE> -1 ABORT? ;
 24 XM QFIND  25 XM QC!R-  26 XM QK  27 XM QC!R+  28 XM QC@R+  29 XM Q+*  30 XM Q!R-  31 XM Q-/
 100 XM END-CODE  101 XM ;  102 XM \  103 XM (
 
-\ ---------- РєСЂР°Р№ ----------
-: XKEEP? ( h -- f ) DUP C@ 7 AND 0= IF DROP -1 EXIT THEN     \ "`..." РѕС‚РїР°РґР°, РѕСЃРІРµРЅ РјРµС‚РѕРґРёС‚Рµ (С‚РёРї 3)
+\ ---------- край ----------
+: XKEEP? ( h -- f ) DUP C@ 7 AND 0= IF DROP -1 EXIT THEN     \ "`..." отпада, освен методите (тип 3)
    DUP 1+ C@ 96 = 0= IF DROP -1 EXIT THEN C@ $F8 AND 24 = ;
-: XGLUE ( -- g ) CLOSE ALIGN H 0 , T       \ [n][Р·Р°РїРёСЃРёС‚Рµ][0] РЅР° H, РєР°РєС‚Рѕ РІ nibforth
+: XGLUE ( -- g ) CLOSE ALIGN H 0 , T       \ [n][записите][0] на H, както в nibforth
    BEGIN DUP C@ WHILE
       DUP XKEEP? IF DUP NEXTE OVER - >R DUP H R@ CMOVE R> ALLOT THEN NEXTE
    REPEAT DROP 0 C, H OVER - 2 - OVER ! ;
 : XFINISH ( -- ) CLOSE ALIGN
-   SCOLD T DFIND ABORT?Z TBASE !                     \ РєР»РµС‚РєР° 0 = CALL COLD
+   SCOLD T DFIND ABORT?Z TBASE !                     \ клетка 0 = CALL COLD
    ['] DONIB XLATE TO XDX
    XNB0 BEGIN DUP XNP @ U< WHILE XDX OVER @ ! 2 + REPEAT DROP
-   XFW0 BEGIN DUP XFP @ U< WHILE                      \ РїСЂРµРїСЂР°С‚РєРёС‚Рµ РЅР°РїСЂРµРґ
+   XFW0 BEGIN DUP XFP @ U< WHILE                      \ препратките напред
       DUP 2 + TFIND ABORT?Z DUP @ XDX = IF 2 + THEN OVER @ ! 10 +
    REPEAT DROP
    XGLUE SH T DFIND ABORT?Z 2 + !  $8000 ST T DFIND ABORT?Z 2 + !

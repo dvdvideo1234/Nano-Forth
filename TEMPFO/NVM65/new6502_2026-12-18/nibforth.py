@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
+# -*- coding: cp1251 -*-
 # nibforth.py - cross compiler: Forth source -> NVM image (16 nibble ops, 4 per 16-bit cell)
 import re, sys
 OPN = dict(QJMP=0,QP2D=1,QDROP=2,QNND=3,QIF=4,QXOR=5,QDUP=6,QPOP=7,QIFM=8,QRSTP=9,QPSH=10,QRLDP=11,QRET=12,QXR=13,Q1P=14,QRDROP=15)
-OPN.update({'(>':0,'(IF':4,'(IF-':8,'(X':12})   # РёРјРµРЅР°С‚Р° РЅР° 0 4 8 12
-EXTN={1:'+2/',2:'DROP',3:'NAND',5:'XOR',6:'DUP',7:'R>',9:'!R+',10:'>R',11:'@R+',13:'XR',14:'1+',15:'RDROP',16:'(PARS)',17:'(MEM=',18:'CMOVE>',19:'CMOVE',20:'A@',21:'A!',22:'EX',23:'U<',24:'(FIND)',25:'C!R-',26:'K',27:'C!R+',28:'C@R+',29:'+*',30:'!R-',31:'-/'}   # РІСЉРЅС€РЅРёС‚Рµ РёРјРµРЅР° РЅР° РѕСЃС‚Р°РЅР°Р»РёС‚Рµ РѕРїРєРѕРґРё
+OPN.update({'(>':0,'(IF':4,'(IF-':8,'(X':12})   # имената на 0 4 8 12
+EXTN={1:'+2/',2:'DROP',3:'NAND',5:'XOR',6:'DUP',7:'R>',9:'!R+',10:'>R',11:'@R+',13:'XR',14:'1+',15:'RDROP',16:'(PARS)',17:'(MEM=',18:'CMOVE>',19:'CMOVE',20:'A@',21:'A!',22:'EX',23:'U<',24:'(FIND)',25:'C!R-',26:'K',27:'C!R+',28:'C@R+',29:'+*',30:'!R-',31:'-/'}   # външните имена на останалите опкоди
 EXT = {'QPARS':0,'QCMP':1,'QCMOVEU':2,'QCMOVE':3,'QA@':4,'QA!':5,'QEX':6,'QU<':7,'QFIND':8,'QC!R-':9,'QK':10,'QC!R+':11,'QC@R+':12,'Q+*':13,'Q!R-':14,'Q-/':15}
 SHORTLIT = True
-NAMEMAX = 7      # РёРјРµРЅР°С‚Р° РІ СЂРµС‡РЅРёРєР°: РґРѕ 7 Р·РЅР°РєР°; РЅРµРїРѕСЃСЂРµРґСЃС‚РІРµРЅРёС‚Рµ: РґРѕ 6 + "`"
+NAMEMAX = 7      # имената в речника: до 7 знака; непосредствените: до 6 + "`"
 RETCELL=0xC001
-MTDW={'MTD:':None,'MTD1:':1,'MTD2:':2}   # MTD: = РѕР±РёРєРЅРѕРІРµРЅРѕ Р·Р°РіР»Р°РІРёРµ (Р±РµР· С‚РёРї, РєР°РєС‚Рѕ MTD>); MTD1: / MTD2: (TO / AT) = С‚РёРї 3 + Р±Р°Р№С‚ MTD
+MTDW={'MTD:':None,'MTD1:':1,'MTD2:':2}   # MTD: = обикновено заглавие (без тип, както MTD>); MTD1: / MTD2: (TO / AT) = тип 3 + байт MTD
 
 class W:
     def __init__(s,name,xt,imm=False,macro=False,opc=None): s.name=name; s.xt=xt; s.imm=imm; s.inline=macro; s.opc=opc
@@ -17,7 +18,7 @@ class X:
     def __init__(s,base=0x1000,dtop=0x8000):
         s.base=base; s.dtop=dtop-1; s.dtop0=dtop; s.mem=bytearray(65536); s.mem[dtop-1]=0; s.here=base
         s.words={}; s.latest=dtop-1; s.equ={}; s.vars={}
-        for n,nm in EXTN.items(): s.words[nm]=W(nm,None,False,True,n)   # РѕРїРєРѕРґРёС‚Рµ СЃ РІСЉРЅС€РЅРё РёРјРµРЅР°: РІРіСЂР°Р¶РґР°С‚ СЃРµ РЅР°РїСЂР°РІРѕ
+        for n,nm in EXTN.items(): s.words[nm]=W(nm,None,False,True,n)   # опкодите с външни имена: вграждат се направо
         s.cur=None; s.slot=3; s.val=1
         s.ctl=[]; s.lastw=None; s.curw=None; s.inits=[]; s.patches=[]
         s.colons=set(); s.hnames={}; s.tstack=[]; s.fwdhere=-1; s.lastcall=-1; s.lastxt=-1; s.tail=True; s.tails=0; s.fwd=[]; s.creators={}; s.doescode={}; s.hsec={}; s.vsec=None; s.vocfiles={}
@@ -27,7 +28,7 @@ class X:
         s.mem[s.here]=v&255; s.mem[s.here+1]=(v>>8)&255; s.here+=2
     def c(s,b): s.mem[s.here]=b&255; s.here+=1
     def align(s):
-        if s.here&1: s.c(0xEA)          # Р·Р°РїСЉР»РІР°РЅРµ СЃ NOP РЅР° 6502 (РєР°РєС‚Рѕ ALIGN РІ kernel-Р°)
+        if s.here&1: s.c(0xEA)          # запълване с NOP на 6502 (както ALIGN в kernel-а)
     # ---- nibble packing (used for CODE bodies)
     def close(s):
         if s.cur is not None:
@@ -58,8 +59,8 @@ class X:
     def call(s,xt): s.close(); s.lastcall=s.here; s.lastxt=xt; s.comma(xt)
     def lit(s,v):
         v&=0xffff
-        if v==0: s.op(6); s.op(6); s.op(5); return          # 0 = DUP DUP XOR (3 РЅРёР±СЉР»Р°, РєР»РµС‚РєР°С‚Р° РѕСЃС‚Р°РІР° РѕС‚РІРѕСЂРµРЅР°)
-        if v==0xffff and (s.cur is None or s.slot==3):        # -1 РЅР° РіСЂР°РЅРёС†Р°С‚Р°: DUP DUP XOR 1- = С‚РѕС‡РЅРѕ 1 РєР»РµС‚РєР°
+        if v==0: s.op(6); s.op(6); s.op(5); return          # 0 = DUP DUP XOR (3 нибъла, клетката остава отворена)
+        if v==0xffff and (s.cur is None or s.slot==3):        # -1 на границата: DUP DUP XOR 1- = точно 1 клетка
             s.op(6); s.op(6); s.op(5); s.op(8); return
         if s.shortlit(v): return
         s.call(s.words['LIT'].xt); s.comma(v)
@@ -71,26 +72,26 @@ class X:
         if xt is None: xt=s.here
         tick='`' if name.endswith('`') else ''
         full=name; base=name[:len(name)-len(tick)]
-        if tick and len(base)>NAMEMAX-1: raise Exception('РЅРµРїРѕСЃСЂРµРґСЃС‚РІРµРЅРѕ РёРјРµ РЅР°Рґ %d Р·РЅР°РєР° + "`": %s'%(NAMEMAX-1,full))
-        name=base[:NAMEMAX]+tick      # РґРѕ 7 Р·РЅР°РєР°, "`" РІР»РёР·Р° РІ С‚СЏС…
+        if tick and len(base)>NAMEMAX-1: raise Exception('непосредствено име над %d знака + "`": %s'%(NAMEMAX-1,full))
+        name=base[:NAMEMAX]+tick      # до 7 знака, "`" влиза в тях
         prev=s.hnames.get(name)
-        if prev and prev!=full: print('nibforth: %s Рё %s СЃСЉРІРїР°РґР°С‚ СЃР»РµРґ СЂСЏР·Р°РЅРµ РґРѕ %d Р·РЅР°РєР° -> %s'%(prev,full,NAMEMAX,name))
+        if prev and prev!=full: print('nibforth: %s и %s съвпадат след рязане до %d знака -> %s'%(prev,full,NAMEMAX,name))
         s.hnames[name]=full
         n=len(name); size=n+3
-        flags=0x18 if mtd is not None else 0x10   # SSSSS = Р±Р°Р№С‚РѕРІРµ СЃР»РµРґ РёРјРµС‚Рѕ: 2 (xt) / 3 (xt + MTD)
+        flags=0x18 if mtd is not None else 0x10   # SSSSS = байтове след името: 2 (xt) / 3 (xt + MTD)
         if mtd is not None: size+=1
         s.dtop-=size; a=s.dtop
         s.mem[a]=n|flags
         if mtd is not None: s.mem[a+n+3]=mtd
-        for i,ch in enumerate(name): s.mem[a+1+i]=ord(ch)
+        for i,ch in enumerate(name): s.mem[a+1+i]=ch.encode('cp1251')[0]
         o=a+1+n; s.mem[o]=xt&255; s.mem[o+1]=xt>>8
-        s.lastcall=-1                          # РЅРѕРІРѕ РёРјРµ: РїСЂРµРґРёС€РЅРѕС‚Рѕ РёР·РІРёРєРІР°РЅРµ РІРµС‡Рµ РЅРµ Рµ РїРѕСЃР»РµРґРЅРѕ (РёРЅР°С‡Рµ ; РЅР° РїСЂР°Р·РЅР° РґСѓРјР° РіРѕ РїСЂР°РІРё РїСЂРµС…РѕРґ)
-        s.latest=a; s.hsec[a]=s.vsec   # VOCAB> РРњР• ... <VOCAB: Р·Р°РїРёСЃСЉС‚ РѕС‚РёРІР° РІСЉРІ С„Р°Р№Р»Р° РРњР•
+        s.lastcall=-1                          # ново име: предишното извикване вече не е последно (иначе ; на празна дума го прави преход)
+        s.latest=a; s.hsec[a]=s.vsec   # VOCAB> ИМЕ ... <VOCAB: записът отива във файла ИМЕ
         return xt
     def define(s,name,imm=False,macro=False,mtd=None):
         xt=s.header(name,imm,mtd=mtd); w=W(name,xt,imm,macro); s.lastw=w
-        old=s.words.get(name); w.prev=old           # РїСЂРµРґРёС€РЅР°С‚Р° РґРµС„РёРЅРёС†РёСЏ (РІРёРґРёРјР°, РґРѕРєР°С‚Рѕ С‚Р°Р·Рё СЃРµ РєРѕРјРїРёР»РёСЂР°)
-        if not (old is not None and not macro and (old.inline or old.opc is not None)): s.words[name]=w   # РІС‚РѕСЂРѕ РёРјРµ РЅР° РјР°РєСЂРѕСЃ: РІ kernel.f РѕСЃС‚Р°РІР° РІРіСЂР°Р¶РґР°РЅРµ
+        old=s.words.get(name); w.prev=old           # предишната дефиниция (видима, докато тази се компилира)
+        if not (old is not None and not macro and (old.inline or old.opc is not None)): s.words[name]=w   # второ име на макрос: в kernel.f остава вграждане
         return w
     # ---- branches
     def mark(s,base):
@@ -98,10 +99,10 @@ class X:
     def resolve(s,a):
         s.close(); s.fwdhere=s.here; off=s.here-(a+2); assert -2048<=off<=2046 and off%2==0,off
         cell=s.mem[a]|s.mem[a+1]<<8
-        if not cell&1:                         # CALL .. THEN: Р°Р±СЃРѕР»СЋС‚РµРЅ Р°РґСЂРµСЃ (РёР·РІРёРєРІР°РЅРµ РЅР°РїСЂРµРґ)
+        if not cell&1:                         # CALL .. THEN: абсолютен адрес (извикване напред)
             s.mem[a]=s.here&255; s.mem[a+1]=s.here>>8; return
         cell=(cell&0xf000)|(off&0xffe)|1
-        if cell==0x0001: cell=0x6201          # РїСЂРµС…РѕРґ +0 ($0001 = РјР°С€РёРЅРµРЅ РєРѕРґ) -> DUP DROP
+        if cell==0x0001: cell=0x6201          # преход +0 ($0001 = машинен код) -> DUP DROP
         s.mem[a]=cell&255; s.mem[a+1]=cell>>8
     def back(s,target,base):
         s.close(); off=target-(s.here+2); assert -2048<=off<=2046 and off%2==0,off
@@ -138,9 +139,9 @@ class X:
                 i+=1; continue
             if t=='."':
                 i+=1; k=text.index('"',i); add(('STR',text[i:k])); i=k+1; continue
-            if t.upper()=='ASM':                         # ASM ... END-ASM : 6502 РєРѕРґ (Р°СЃРµРјР±Р»РёСЂР° СЃРµ СЃ asm6502 Рё СЃРёРјРІРѕР»РёС‚Рµ РЅР° VM-Р°)
+            if t.upper()=='ASM':                         # ASM ... END-ASM : 6502 код (асемблира се с asm6502 и символите на VM-а)
                 k=text.upper().index('END-ASM',i); add(('ASM',text[i:k])); i=k+7; continue
-            if t==',"':                                  # РІРіСЂР°РґРµРЅ РЅРёР· СЃ Р±СЂРѕСЏС‡ РІ РґРµС„РёРЅРёС†РёСЏ
+            if t==',"':                                  # вграден низ с брояч в дефиниция
                 i+=1; k=text.index('"',i); add(('CSTR',text[i:k])); i=k+1; continue
             add(('T',t))
         s.toks=out; s.tline=lines; s.p=0
@@ -161,12 +162,12 @@ class X:
         if T==':': s.colon(s.nxt().upper())
         elif T in MTDW: s.colon(s.nxt().upper(),mtd=MTDW[T])
         elif T=='CODE': s.code(False)
-        elif T=='N:': s.code(True)            # N: РёРјРµ` РЅРёР±СЉР»Рё ;  (СЃСЉС‰РѕС‚Рѕ РєР°С‚Рѕ N: РІ kernel-Р°)
-        elif T in ('CLARY','ALLOT'):           # n CLARY / n ALLOT : n РЅСѓР»РµРІРё Р±Р°Р№С‚Р°
+        elif T=='N:': s.code(True)            # N: име` нибъли ;  (същото като N: в kernel-а)
+        elif T in ('CLARY','ALLOT'):           # n CLARY / n ALLOT : n нулеви байта
             for _ in range(s.tpop()): s.c(0)
         elif T=='VAR':                         # x VAR N : [xt: DOVAR][x]
             nm=s.nxt().upper(); v=s.tpop(); w=s.define(nm); s.call(s.words['DOVAR'].xt); s.vars[nm]=s.here; s.comma(v)
-        elif T in ('VALUE','VECTOR','POINT'):  # x VALUE N : [TOSET / SETPOINT][xt: TOGET / TOGETX][x]  (С‚РёРї 1 = 2 РјРµС‚РѕРґР°)
+        elif T in ('VALUE','VECTOR','POINT'):  # x VALUE N : [TOSET / SETPOINT][xt: TOGET / TOGETX][x]  (тип 1 = 2 метода)
             nm=s.nxt().upper(); v=s.tpop(); s.close(); s.align(); s.comma(s.words['SETPOINT' if T=='POINT' else 'TOSET'].xt)
             xt=s.here; s.header(nm,xt=xt); w=W(nm,xt); s.words[nm]=w; s.lastw=w
             s.comma(s.words['TOGET' if T=='VALUE' else 'TOGETX'].xt); s.vars[nm]=s.here; s.comma(v)
@@ -174,54 +175,54 @@ class X:
             nm=s.nxt().upper(); v=s.tpop(); s.close(); s.align()
             xt=s.here; s.header(nm,xt=xt); w=W(nm,xt); s.words[nm]=w; s.lastw=w
             s.comma(s.words['TOGET'].xt); s.vars[nm]=s.here; s.comma(v)
-        elif T=='M:':                          # M: N С‚РµРєСЃС‚ ; : С‚РµРєСЃС‚РѕРІ РјР°РєСЂРѕСЃ (РєР°РєС‚Рѕ M: РІ kernel-Р°): РёРјРµС‚Рѕ РєР°РєС‚Рѕ Рµ РЅР°РїРёСЃР°РЅРѕ -> DOTXT "С‚РµРєСЃС‚"
+        elif T=='M:':                          # M: N текст ; : текстов макрос (както M: в kernel-а): името както е написано -> DOTXT "текст"
             nm=s.nxt().upper(); body=[]
             while True:
                 t_=s.nxt()
                 if t_==';': break
                 body.append(t_)
             s.close(); s.align(); xt=s.here
-            s.header(nm,xt=xt); s.words[nm]=W(nm,xt,nm.endswith('`')); s.lastw=s.words[nm]   # РµРґРЅРѕ РёРјРµ, РєР°РєС‚Рѕ Рµ РЅР°РїРёСЃР°РЅРѕ
+            s.header(nm,xt=xt); s.words[nm]=W(nm,xt,nm.endswith('`')); s.lastw=s.words[nm]   # едно име, както е написано
             s.call(s.words['DOTXT'].xt); s.close()
-            b=(' '.join(body)+' ').encode(); s.c(len(b))
+            b=(' '.join(body)+' ').encode('cp1251'); s.c(len(b))
             for ch in b: s.c(ch)
             s.align()
-        elif T=='CREATOR':                     # xt0..xtk-1 k CREATOR N INIT : [xt: DOES-РєРѕРґР° РЅР° CREATOR][k][xtk-1..xt0][INIT]
-            nm=s.nxt().upper(); ini=s.nxt().upper()   # РРќРР¦ Рµ Р·Р°РґСЉР»Р¶РёС‚РµР»РµРЅ
-            k=s.tpop(); xts=[s.tpop() for _ in range(k)]   # РѕС‚ РІСЉСЂС…Р°: xtk-1 .. xt0 (AT TO РѕСЃРЅРѕРІРЅРёСЏС‚) = СЂРµРґСЉС‚ РЅР° РјРµС‚РѕРґРёС‚Рµ
+        elif T=='CREATOR':                     # xt0..xtk-1 k CREATOR N INIT : [xt: DOES-кода на CREATOR][k][xtk-1..xt0][INIT]
+            nm=s.nxt().upper(); ini=s.nxt().upper()   # ИНИЦ е задължителен
+            k=s.tpop(); xts=[s.tpop() for _ in range(k)]   # от върха: xtk-1 .. xt0 (AT TO основният) = редът на методите
             s.close(); s.align(); xt=s.here; s.header(nm,xt=xt); s.words[nm]=W(nm,xt)
             s.comma(s.doescode['CREATOR']); s.comma(k)
             for x in xts: s.comma(x)
             s.comma(s.words[ini].xt)
             s.creators[nm]=(xts,ini)
-        elif T=='=M':                          # n xt =M N : Р·Р°РїРёСЃ [3|L][N][xt][n] (РјРµС‚РѕРґ / РѕРїРєРѕРґ)
+        elif T=='=M':                          # n xt =M N : запис [3|L][N][xt][n] (метод / опкод)
             nm=s.nxt().upper(); xt=s.tpop(); n=s.tpop(); s.header(nm,xt=xt,mtd=n); w=W(nm,xt,nm.endswith('`')); s.words[nm]=w; s.lastw=w
-        elif T=='OPCODE':                      # n OPCODE N` : Р·Р°РїРёСЃ [3|L][N][xt (OP][n]
+        elif T=='OPCODE':                      # n OPCODE N` : запис [3|L][N][xt (OP][n]
             nm=s.nxt().upper(); n=s.tpop(); xt=s.words['(OP'].xt; s.header(nm,xt=xt,mtd=n)
             base=nm[:-1] if nm.endswith('`') else nm
             if not (base in s.words and s.words[base].opc is not None): w=W(nm,xt,nm.endswith('`')); s.words[nm]=w; s.lastw=w
-        elif T=='=:':                          # xt =: N : РІС‚РѕСЂРѕ РёРјРµ РЅР° xt (РєР°РєС‚Рѕ =: РІСЉРІ VM65)
+        elif T=='=:':                          # xt =: N : второ име на xt (както =: във VM65)
             nm=s.nxt().upper(); xt=s.tpop(); s.header(nm,xt=xt)
-            if not (nm in s.words and s.words[nm].inline):    # РјР°РєСЂРѕСЃСЉС‚ РѕСЃС‚Р°РІР° РІРіСЂР°Р¶РґР°РЅ РІ kernel.f
+            if not (nm in s.words and s.words[nm].inline):    # макросът остава вграждан в kernel.f
                 w=W(nm,xt); s.words[nm]=w; s.lastw=w
-        elif T=='+':                           # a b + РЅР° СЃС‚РµРєР° Р·Р° РґРµС„РёРЅРёСЂР°РЅРµ
+        elif T=='+':                           # a b + на стека за дефиниране
             b=s.tpop(); s.tstack.append(s.tpop()+b)
-        elif T=="'":                           # ' N : xt РЅР° СЃС‚РµРєР° Р·Р° РґРµС„РёРЅРёСЂР°РЅРµ (РёР»Рё РµС‚РёРєРµС‚ РѕС‚ VM-Р°)
+        elif T=="'":                           # ' N : xt на стека за дефиниране (или етикет от VM-а)
             nm=s.nxt().upper()
             if nm in s.words: s.tstack.append(s.words[nm].xt)
             else: s.vmsyms(); s.tstack.append(s.vmsym[nm.lower()])
-        elif T=='TO':                          # xt/x TO N : РЅРѕРІР° СЃС‚РѕР№РЅРѕСЃС‚ РІ РґР°РЅРЅРёС‚Рµ РЅР° N (VALUE / VECTOR ...)
+        elif T=='TO':                          # xt/x TO N : нова стойност в данните на N (VALUE / VECTOR ...)
             nm=s.nxt().upper(); v=s.tpop(); a=s.vars[nm]; s.mem[a]=v&255; s.mem[a+1]=(v>>8)&255
         elif T=='INIT':
             nm=s.nxt().upper(); v=s.num(s.nxt()); a=s.vars[nm]; s.mem[a]=v&255; s.mem[a+1]=(v>>8)&255
-        elif T=='VOCAB>': s.vsec=s.nxt().upper()   # Р·Р°РіР»Р°РІРёСЏС‚Р° РґРѕ <VOCAB -> РґРІРѕРёС‡РµРЅ С„Р°Р№Р» РРњР• (LOADV РРњР•)
+        elif T=='VOCAB>': s.vsec=s.nxt().upper()   # заглавията до <VOCAB -> двоичен файл ИМЕ (LOADV ИМЕ)
         elif T=='<VOCAB': s.vsec=None
         elif T=='EQU': s.equ[s.nxt().upper()]=s.tpop()
         elif T=='CLOSE': s.close()
         elif T=='HERE': s.close(); s.align(); s.tstack.append(s.here)
-        elif T=='>,': s.colon(None)            # Р±РµР·РёРјРµРЅРµРЅ РєРѕРґ РґРѕ ",<" (Р±РµР· RET)
-        elif T=='MTD>': s.close(); s.align(); s.tstack.append(s.here); s.colon(None)   # Р±РµР·РёРјРµРЅРµРЅ РјРµС‚РѕРґ: xt РЅР° СЃС‚РµРєР°, РєРѕРґ РґРѕ ; РёР»Рё ,<
-        elif T in s.creators:                  # x N1 N : РєР°РєС‚Рѕ CREATOR-РґСѓРјР°С‚Р° N1 РІ С†РµР»С‚Р° (РјРµС‚РѕРґРё, xt, РґР°РЅРЅРё x)
+        elif T=='>,': s.colon(None)            # безименен код до ",<" (без RET)
+        elif T=='MTD>': s.close(); s.align(); s.tstack.append(s.here); s.colon(None)   # безименен метод: xt на стека, код до ; или ,<
+        elif T in s.creators:                  # x N1 N : както CREATOR-думата N1 в целта (методи, xt, данни x)
             xts,ini=s.creators[T]; nm=s.nxt().upper(); assert ini==',',ini
             s.close(); s.align(); xt=s.here+2*(len(xts)-1); s.header(nm,xt=xt); s.words[nm]=W(nm,xt)
             for x in xts: s.comma(x)
@@ -229,17 +230,17 @@ class X:
         else:
             v=s.num(T)
             if v is None: raise Exception('top-level?? '+T)
-            s.tstack.append(v&0xffff)                 # С‡РёСЃР»Рѕ РЅР° СЃС‚РµРєР° Р·Р° РґРµС„РёРЅРёСЂР°РЅРµ (CONST VAR VALUE VECTOR POINT EQU)
+            s.tstack.append(v&0xffff)                 # число на стека за дефиниране (CONST VAR VALUE VECTOR POINT EQU)
     def tpop(s):
-        if not s.tstack: raise Exception('РЅСЏРјР° РЅР°С‡Р°Р»РЅР° СЃС‚РѕР№РЅРѕСЃС‚ РїСЂРµРґ РґРµС„РёРЅРёС†РёСЏС‚Р°')
+        if not s.tstack: raise Exception('няма начална стойност пред дефиницията')
         return s.tstack.pop()
     def code(s,macro):
         name=s.nxt().upper()
         if macro:
-            s.close(); s.align()                    # РёРјРµС‚Рѕ Рµ РєР°РєС‚Рѕ Рµ РЅР°РїРёСЃР°РЅРѕ ("РёРјРµ`"); РІС‚РѕСЂРѕС‚Рѕ РёРјРµ - СЏРІРЅРѕ СЃ =:
+            s.close(); s.align()                    # името е както е написано ("име`"); второто име - явно с =:
             base=name[:-1] if name.endswith('`') else name
             w=s.define(name,imm=name.endswith('`'),macro=True); s.words[base]=w; s.comma(0); s.patches.append(s.here-2)
-        elif name in s.words and s.words[name].opc is not None: s.header(name); w=None   # РІС‚РѕСЂРѕ РёРјРµ РЅР° РѕРїРєРѕРґ: СЃР°РјРѕ Р·Р°РіР»Р°РІРёРµ
+        elif name in s.words and s.words[name].opc is not None: s.header(name); w=None   # второ име на опкод: само заглавие
         else: w=s.define(name)
         last=None
         while True:
@@ -259,40 +260,40 @@ class X:
         while True:
             k,t=s.toks[s.p]; s.p+=1
             if k=='T' and t.upper() in RSTOK: usesrs=True
-            if k=='T' and t.upper()=='CODE>':           # РєР»РµС‚РєР° $0001 = РїСЂРµС…РѕРґ РєСЉРј РјР°С€РёРЅРЅРёСЏ РєРѕРґ СЃР»РµРґ РЅРµСЏ; СЃР»РµРґРІР° ASM ... END-ASM
-                s.close(); s.comma(0x6E25)              # DUP 1+ DROP IF (IF РІ СЃР»РѕС‚ 0): РІСЉСЂС…СЉС‚ -> cnt, РјР°С€РёРЅРµРЅ РєРѕРґ СЃР»РµРґ РєР»РµС‚РєР°С‚Р°
-                k2,t2=s.toks[s.p]; s.p+=1; assert k2=='ASM','CODE> Р±РµР· ASM РІ '+str(name)
+            if k=='T' and t.upper()=='CODE>':           # клетка $0001 = преход към машинния код след нея; следва ASM ... END-ASM
+                s.close(); s.comma(0x6E25)              # DUP 1+ DROP IF (IF в слот 0): върхът -> cnt, машинен код след клетката
+                k2,t2=s.toks[s.p]; s.p+=1; assert k2=='ASM','CODE> без ASM в '+str(name)
                 code=s.asm(t2)
                 for b in code: s.c(b)
                 s.align(); s.lastcall=-1; break
             if k=='CSTR':
-                s.close(); b=t.encode(); s.c(len(b))
+                s.close(); b=t.encode('cp1251'); s.c(len(b))
                 for ch in b: s.c(ch)
                 s.align(); continue
             if k=='STR':
                 s.call(s.words['(.")'].xt); s.close()
-                b=t.encode(); s.c(len(b)); 
+                b=t.encode('cp1251'); s.c(len(b)); 
                 for ch in b: s.c(ch)
                 s.align(); continue
             T=t.upper()
-            if T in ('(<=.<?','(D<=.<?'):              # РѕР±С…РІР°С‚: СЃР»РµРґ РёР·РІРёРєРІР°РЅРµС‚Рѕ - РґРІРµ СЃСѓСЂРѕРІРё РєР»РµС‚РєРё A B
+            if T in ('(<=.<?','(D<=.<?'):              # обхват: след извикването - две сурови клетки A B
                 s.call(s.words[T].xt); usesrs=True
                 for _ in range(2): s.comma(s.num(s.nxt())&0xffff)
                 s.lastcall=-1; continue
-            if T in ('(LARY','(WARY','(BARY'):          # РјР°СЃРёРІ (РєР°РєС‚Рѕ VM65): СЃР»РµРґ РёР·РІРёРєРІР°РЅРµС‚Рѕ - СЃСѓСЂРѕРІРё РєР»РµС‚РєРё (Р±Р°Р№С‚РѕРІРµ РїСЂРё (BARY) РґРѕ ";"
+            if T in ('(LARY','(WARY','(BARY'):          # масив (както VM65): след извикването - сурови клетки (байтове при (BARY) до ";"
                 T0=T; s.call(s.words[T].xt); s.close(); usesrs=True
                 while True:
                     k,t=s.toks[s.p]; s.p+=1; T=t.upper()
                     if T==';': break
                     v=s.num(t)
                     v=v&0xffff if v is not None else s.words[T].xt
-                    if T0=='(BARY': s.c(v&255)              # Р±Р°Р№С‚РѕРІ РјР°СЃРёРІ: Р±Р°Р№С‚РѕРІРµ
+                    if T0=='(BARY': s.c(v&255)              # байтов масив: байтове
                     else: s.comma(v)
                 if T0=='(BARY': s.align()
                 s.lastcall=-1; break
-            if T=='DOES>':                          # (DOES>) + РєРѕРґСЉС‚ РЅР° РјРµС‚РѕРґР° (Р°РґСЂРµСЃСЉС‚ СЃРµ РїРѕРјРЅРё Р·Р° CREATOR)
+            if T=='DOES>':                          # (DOES>) + кодът на метода (адресът се помни за CREATOR)
                 s.call(s.words['(DOES>)'].xt); s.close(); s.doescode[w.name]=s.here; usesrs=True; s.lastcall=-1; continue
-            if T==',<':                             # РєСЂР°Р№ РЅР° РєРѕРјРїРёР»РёСЂР°РЅРµС‚Рѕ Р±РµР· RET (РїСЂРѕРґСЉР»Р¶Р°РІР° РІ СЃР»РµРґРІР°С‰РѕС‚Рѕ)
+            if T==',<':                             # край на компилирането без RET (продължава в следващото)
                 s.close()
                 if w is not None and not usesrs: s.colons.add(w.name)
                 break
@@ -307,20 +308,20 @@ class X:
             if T=='EXIT': s.op(12)
             elif T=='RECURSE': s.call(w.xt)
             elif T=='IF': s.ctl.append(s.mark(0x4000))
-            elif T=='-IF': s.op(14); s.ctl.append(s.mark(0x8000))   # 1+ IF- : Р±Р»РѕРєСЉС‚ Рµ РїСЂРё x < 0, x РѕСЃС‚Р°РІР°
+            elif T=='-IF': s.op(14); s.ctl.append(s.mark(0x8000))   # 1+ IF- : блокът е при x < 0, x остава
             elif T=='ELSE':
                 a=s.mark(0x0000); s.resolve(s.ctl.pop()); s.ctl.append(a)
             elif T=='THEN': s.resolve(s.ctl.pop())
-            elif T in ('CALL','CALL`'): s.close(); s.ctl.append(s.here); s.comma(0)   # РёР·РІРёРєРІР°РЅРµ РЅР°РїСЂРµРґ, THEN РіРѕ СЂР°Р·СЂРµС€Р°РІР°
+            elif T in ('CALL','CALL`'): s.close(); s.ctl.append(s.here); s.comma(0)   # извикване напред, THEN го разрешава
             elif T=='BEGIN': s.close(); s.ctl.append(s.here)
             elif T=='FOR-':
                 a=s.mark(0x0000); s.ctl.append(s.here); s.ctl.append(a)
             elif T=='NEXT-': s.resolve(s.ctl.pop()); s.back(s.ctl.pop(),0x8000)
-            elif T in (':`',':') or T in MTDW:   # ':' РІСЉС‚СЂРµ РІ РґРµС„РёРЅРёС†РёСЏ = РЅРѕРІ РІС…РѕРґ, РїСЂРѕРґСЉР»Р¶Р°РІР° (РєР°РєС‚Рѕ :` РІ kernel-Р°)
+            elif T in (':`',':') or T in MTDW:   # ':' вътре в дефиниция = нов вход, продължава (както :` в kernel-а)
                 s.close(); nm=s.nxt_tok().upper()
                 if w is not None and not usesrs: s.colons.add(w.name)
                 w=s.define(nm,mtd=MTDW.get(T)); s.curw=w; usesrs=False
-            elif T=='TO':                          # TO X = 1 РєР»РµС‚РєР°: РёР·РІРёРєРІР°РЅРµ РЅР° xt-2 (TOSET)
+            elif T=='TO':                          # TO X = 1 клетка: извикване на xt-2 (TOSET)
                 nm=s.nxt().upper(); s.call(s.words[nm].xt-2)
             elif T=='CASE': s.ctl.append(None)
             elif T=='OF':
@@ -343,27 +344,27 @@ class X:
             elif T in s.equ: s.lit(s.equ[T])
             elif T in s.words:
                 x=s.words[T]
-                if x is s.lastw:                       # РїРѕСЃР»РµРґРЅРѕС‚Рѕ РёРјРµ Рµ СЃРєСЂРёС‚Рѕ РїРѕ РІСЂРµРјРµ РЅР° РєРѕРјРїРёР»РёСЂР°РЅРµ (РєР°РєС‚Рѕ FINDC / x_find $FF)
+                if x is s.lastw:                       # последното име е скрито по време на компилиране (както FINDC / x_find $FF)
                     x=x.prev
-                    if x is None: raise Exception('%s: СЃР°РјРѕРёР·РІРёРєРІР°РЅРµ РїРѕ РёРјРµ - РїРѕР»Р·РІР°Р№ RECURSE'%T)
+                    if x is None: raise Exception('%s: самоизвикване по име - ползвай RECURSE'%T)
                 if x.inline: s.inl(x)
                 else: s.call(x.xt)
             else:
                 v=s.num(T)
-                if v is None:                          # РїСЂРµРїСЂР°С‚РєР° РЅР°РїСЂРµРґ: СЂР°Р·СЂРµС€Р°РІР° СЃРµ РІ finish()
+                if v is None:                          # препратка напред: разрешава се в finish()
                     s.call(0); s.fwd.append((s.lastcall,T,name)); continue
                 s.lit(v)
         assert not s.ctl,('unbalanced',name,s.ctl)
-    def asm(s,text):                           # 6502 РєРѕРґ РЅР° Р°РґСЂРµСЃ s.here; СЃРёРјРІРѕР»РёС‚Рµ РЅР° VM-Р° (N65FORTH.src) СЃР° РёР·РІРµСЃС‚РЅРё
+    def asm(s,text):                           # 6502 код на адрес s.here; символите на VM-а (N65FORTH.src) са известни
         import asm6502
         s.vmsyms()
         org,b,sym=asm6502.assemble('  org $%04X\n'%s.here+text,extra_syms=s.vmsym)
         return b
-    def vmsyms(s):                             # РµС‚РёРєРµС‚РёС‚Рµ РЅР° VM-Р° (N65FORTH.src РґРѕ nibforth.py)
+    def vmsyms(s):                             # етикетите на VM-а (N65FORTH.src до nibforth.py)
         import asm6502, os
         if not hasattr(s,'vmsym'):
             d=os.path.dirname(os.path.abspath(__file__))
-            src=open(os.path.join(d,'N65FORTH.src'),encoding='utf-8').read()
+            src=open(os.path.join(d,'N65FORTH.src'),encoding='cp1251').read()
             s.vmsym=asm6502.assemble(src+'\n  align 2\nforth:\n')[2]
     def colonxt(s): return {s.words[n].xt for n in s.colons if n in s.words}
     def inl(s,w):
@@ -389,25 +390,25 @@ class X:
                 s.op(n,term=(n in (4,8)))
             a+=2
     def finish(s,cold):
-        assert not s.tstack,('РѕСЃС‚Р°РЅР°Р»Рё СЃС‚РѕР№РЅРѕСЃС‚Рё РЅР° РЅР°Р№-РіРѕСЂРЅРѕС‚Рѕ РЅРёРІРѕ',s.tstack)
+        assert not s.tstack,('останали стойности на най-горното ниво',s.tstack)
         s.close(); s.align()
         s.mem[s.base]=s.words[cold].xt&255; s.mem[s.base+1]=s.words[cold].xt>>8
         for q in s.patches:
             x=s.words['DONIB'].xt; s.mem[q]=x&255; s.mem[q+1]=x>>8
-        for a,nm,where in s.fwd:                   # РїСЂРµРїСЂР°С‚РєРё РЅР°РїСЂРµРґ
+        for a,nm,where in s.fwd:                   # препратки напред
             if nm not in s.words: raise Exception('unknown word '+nm+' in '+where)
             w=s.words[nm]; x=w.xt+2 if w.inline else w.xt
             s.mem[a]=x&255; s.mem[a+1]=x>>8
         d=bytes(s.mem[s.dtop:s.dtop0])
         kept=[]; a=0; s.stripped=[]; sec={}
-        while d[a]:                                # РѕР±С…РѕР¶РґР° Р·Р°РїРёСЃРёС‚Рµ [SSSSS LLL][РёРјРµ][S Р±Р°Р№С‚Р°]
+        while d[a]:                                # обхожда записите [SSSSS LLL][име][S байта]
             h=d[a]; L=h&7; n=1+L+(h>>3)
-            if s.strip and L and d[a+1]==0x60 and (h>>3)!=3: s.stripped.append(d[a+1:a+1+L].decode('latin1'))   # "`..." РѕС‚РїР°РґР°С‚ (РЅРµ РјРµС‚РѕРґРёС‚Рµ)
-            elif s.hsec.get(s.dtop+a): sec.setdefault(s.hsec[s.dtop+a],[]).append(d[a:a+n])                   # VOCAB> РРњР•: РІСЉРІ С„Р°Р№Р»Р°
+            if s.strip and L and d[a+1]==0x60 and (h>>3)!=3: s.stripped.append(d[a+1:a+1+L].decode('latin1'))   # "`..." отпадат (не методите)
+            elif s.hsec.get(s.dtop+a): sec.setdefault(s.hsec[s.dtop+a],[]).append(d[a:a+n])                   # VOCAB> ИМЕ: във файла
             else: kept.append(d[a:a+n])
             a+=n
         d=b''.join(kept)+b'\0'
-        for nm,es in sec.items():                  # С„Р°Р№Р» = [n:2][Р·Р°РїРёСЃРёС‚Рµ] (Р±РµР· 0) - LOADV РРњР• РіРѕ СЃР»Р°РіР° РїРѕРґ T СЃ S>T
+        for nm,es in sec.items():                  # файл = [n:2][записите] (без 0) - LOADV ИМЕ го слага под T с S>T
             b=b''.join(es); s.vocfiles[nm]=bytes([len(b)&255,len(b)>>8])+b
         s.glue=s.here; s.gdst=s.dtop0-len(d)
         # glued block = [n bytes:2][dictionary bytes]; DP starts at the block (free memory after COLD moved it)
@@ -415,7 +416,7 @@ class X:
         s.mem[s.glue+2:s.glue+2+len(d)]=d
         s.end=s.glue+2+len(d)
         def setv(nm,val): a=s.vars[nm]; s.mem[a]=val&255; s.mem[a+1]=(val>>8)&255
-        setv('H',s.glue); setv('T',s.dtop0)   # COLD: S>T РіРѕ СЃР»Р°РіР° РїРѕРґ $8000 Рё T = РЅР°С‡Р°Р»РѕС‚Рѕ РјСѓ
+        setv('H',s.glue); setv('T',s.dtop0)   # COLD: S>T го слага под $8000 и T = началото му
     def image(s): return bytes(s.mem[s.base:s.end])
 
 def build(src,base=0x1000,dtop=0x8000,strip=True):
@@ -424,6 +425,6 @@ def build(src,base=0x1000,dtop=0x8000,strip=True):
     x.finish('COLD')
     return x
 if __name__=='__main__':
-    x=build(open(sys.argv[1]).read())
+    x=build(open(sys.argv[1],encoding='cp1251').read())
     open(sys.argv[2],'wb').write(x.image())
     print('image',hex(x.base),'-',hex(x.end),x.end-x.base,'bytes')

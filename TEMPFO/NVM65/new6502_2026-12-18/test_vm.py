@@ -4,7 +4,7 @@
 import sys, os, glob, time
 d=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,d); os.chdir(d)
 import cpu6502, asm6502, run_nvm, host
-src=open('N65FORTH.src',encoding='utf-8').read()
+src=open('N65FORTH.src',encoding='cp1251').read()
 org,vm,sym=asm6502.assemble(src+'\n  align 2\nforth:\n')
 def run6502(text):
     cpu6502_run=cpu6502.run
@@ -17,7 +17,7 @@ def run6502(text):
         while c.steps<400_000_000: c.step()
     except host.Done: pass
     return h.out.decode('latin1'),c.steps
-tests=[sys.argv[1].replace('\\n','\n')+'\n'] if len(sys.argv)>1 else [open(f).read() for f in sorted(glob.glob('tests_*.txt'))]
+tests=[sys.argv[1].replace('\\n','\n')+'\n'] if len(sys.argv)>1 else [open(f,encoding='cp1251').read() for f in sorted(glob.glob('tests_*.txt'))]
 bad=0
 for t in tests:
     t0=time.time(); o6,st=run6502(t); on,n,x=run_nvm.run('kernel.f',t)

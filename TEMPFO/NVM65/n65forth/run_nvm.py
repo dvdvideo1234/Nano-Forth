@@ -3,7 +3,7 @@ from nvm import NVM
 import nibforth
 class Done(Exception): pass
 def run(src_kernel, text, maxsteps=40_000_000, x=None, files=None):
-    x=x or nibforth.build(open(src_kernel).read())
+    x=x or nibforth.build(open(src_kernel,encoding='cp1251').read())
     mem=bytearray(65536); img=x.image(); mem[x.base:x.base+len(img)]=img
     inp=list(text.encode()); out=bytearray(); files=files or {}
     st={'data':[], 'name':[], 'status':1}

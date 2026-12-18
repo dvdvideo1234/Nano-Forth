@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# -*- coding: cp1251 -*-
 # asm6502.py - tiny 2-pass 6502 assembler for N65FORTH.src (subset: what the VM source uses)
 import re, sys
 T={ # mnemonic: {mode: opcode}
@@ -90,7 +91,7 @@ def assemble(text,extra_syms=None,final_labels=None):
                     else: out+=bytes(v-pc); pc=v
                     continue
                 if op=='align':
-                    n=ev(arg,sym,pc,final) if arg else 2      # align Р±РµР· Р°СЂРіСѓРјРµРЅС‚ = 2
+                    n=ev(arg,sym,pc,final) if arg else 2      # align без аргумент = 2
                     while pc%n: out.append(0); pc+=1
                     continue
                 if op in('db','dw'):
@@ -117,5 +118,5 @@ def assemble(text,extra_syms=None,final_labels=None):
             except Exception as e: raise Exception('line %d: %s  [%s]'%(ln,e,l.strip()))
     return org,bytes(out),sym
 if __name__=='__main__':
-    org,b,sym=assemble(open(sys.argv[1],encoding='utf-8').read())
+    org,b,sym=assemble(open(sys.argv[1],encoding='cp1251').read())
     print(hex(org),len(b))

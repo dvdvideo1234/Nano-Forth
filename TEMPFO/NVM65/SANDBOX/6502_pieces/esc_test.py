@@ -63,7 +63,7 @@ next:
 cmdhit:
   nop
 '''
-code=HEAD+open('esc_ret.asm').read()+TAIL
+code=HEAD+open('esc_ret.asm',encoding='cp1251').read()+TAIL
 org,b,sym=asm6502.assemble(code)
 print('n_ret handler bytes:',sym['rt_plain']+0-sym['n_ret'],'(plain-return part excluded) total with rt_plain:',sym['next']-sym['n_ret'])
 def ref(k,cl):

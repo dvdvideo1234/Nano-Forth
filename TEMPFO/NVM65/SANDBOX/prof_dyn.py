@@ -31,10 +31,10 @@ run_nvm.NVM=P
 demo={'DEMO':': SQUARE5 5 DUP * ; : FACT10 1 11 1 DO I * LOOP ;\n'}
 loads=[]
 for f in ['tests_arith.txt','tests_blocks.txt','tests_methods.txt','tests_names_include.txt']:
-    loads.append(open(f).read())
+    loads.append(open(f,encoding='cp1251').read())
 # extra: compute-heavy + compile-heavy
 loads.append(': SUMN 0 SWAP 0 DO I + LOOP ; 2000 SUMN . : PR 1 SWAP 2 DO DUP I /MOD DROP 0= IF 0 AND THEN LOOP ; 3000 PR .\n'+''.join(': W%d %d + DUP * ; %d W%d .\n'%(i,i,i,i) for i in range(40)))
-x=nibforth.build(open('kernel.f').read()); P.litxt=x.words['LIT'].xt
+x=nibforth.build(open('kernel.f',encoding='cp1251').read()); P.litxt=x.words['LIT'].xt
 inv={}
 for n,w in x.words.items(): inv.setdefault(w.xt,n)
 tot_steps=0

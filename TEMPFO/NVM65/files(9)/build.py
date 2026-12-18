@@ -8,10 +8,10 @@ import sys
 from asm6502 import Asm
 import nibforth
 DTOP=0x8000
-vm=open('N65FORTH.src').read().rstrip()+'\n'
+vm=open('N65FORTH.src',encoding='cp1251').read().rstrip()+'\n'
 pre=vm+'\n  align 2\nforth:\n'
 a=Asm().run(pre.split('\n')); base=a.sym['forth']
-x=nibforth.build(open('kernel.f').read(),base,DTOP)
+x=nibforth.build(open('kernel.f',encoding='cp1251').read(),base,DTOP)
 img=x.image()
 L=['','  align 2',';======================================================================',
  '; Forth image  $%04X-$%04X (%d bytes): code $%04X-$%04X, glued dictionary $%04X-$%04X'%(base,x.end-1,len(img),base,x.glue-1,x.glue,x.end-1),
@@ -20,7 +20,7 @@ L=['','  align 2',';============================================================
  ';======================================================================','forth:']
 for i in range(0,len(img),16): L.append('  db    '+','.join('$%02x'%b for b in img[i:i+16]))
 txt=vm+'\n'.join(L)+'\n'
-open('N65FORTH.ASM','w',newline='').write(txt.replace('\n','\r\n'))
+open('N65FORTH.ASM','w',encoding='cp1251',newline='').write(txt.replace('\n','\r\n'))
 b=Asm().run(txt.split('\n'))
 end=max(b.used); out=bytearray(b'\xff'*(end+1-0x300))
 for k in b.used: out[k-0x300]=b.mem[k]

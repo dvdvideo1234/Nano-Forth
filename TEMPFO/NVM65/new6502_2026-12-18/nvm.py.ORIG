@@ -21,8 +21,8 @@ class NVM:
         s.steps+=1
         c=s.rw(s.pc); s.pc=(s.pc+2)&M16
         if not c&1:
-            if c in s.native: s.native[c](s); return   # CODE> РґСѓРјР°: РјР°С€РёРЅРЅРёСЏС‚ Сќ РєРѕРґ - С‚СѓРє РЅР° Python
-            if c==s.biosxt:                          # BIOS ( ay adr -- ay' ) : РјР°С€РёРЅРЅРёСЏС‚ РєРѕРґ РЅР° tobios - С‚СѓРє РѕС‚ С…РѕСЃС‚Р°
+            if c in s.native: s.native[c](s); return   # CODE> дума: машинният и код - тук на Python
+            if c==s.biosxt:                          # BIOS ( ay adr -- ay' ) : машинният код на tobios - тук от хоста
                 adr=s.ds.pop(); ay=s.ds.pop(); s.ds.append(s.bios(adr,ay)&0xFFFF); return
             s.rs.append(s.pc); s.pc=c; return
         cl=c-1
@@ -34,7 +34,7 @@ class NVM:
             elif op==2: ds.pop()                      # QDROP
             elif op==3:
                 t=ds.pop(); ds[-1]=~(ds[-1]&t)&M16
-            elif op==4 and k==0: raise Exception('РјР°С€РёРЅРµРЅ РєРѕРґ РЅР° $%04X (IF РІ СЃР»РѕС‚ 0, С‚РѕРєРµРЅ $6655) - NVM РЅРµ РіРѕ РёР·РїСЉР»РЅСЏРІР°'%s.pc)
+            elif op==4 and k==0: raise Exception('машинен код на $%04X (IF в слот 0, токен $6655) - NVM не го изпълнява'%s.pc)
             elif op==4:
                 if ds.pop()==0: s.branch(k,cl)
                 return
@@ -82,12 +82,12 @@ class NVM:
             n=ds.pop(); d=ds.pop(); sr=ds.pop()
             for q in range(n): s.wb(d+q,s.rb(sr+q))
             ds.append((d+n)&M16)
-        elif i==2:                                # CMOVE> ( src dst_end n -- dst' )  dst' = dst_end-n, РѕС‚РіРѕСЂРµ РЅР°РґРѕР»Сѓ (PUSHMEM)
+        elif i==2:                                # CMOVE> ( src dst_end n -- dst' )  dst' = dst_end-n, отгоре надолу (PUSHMEM)
             n=ds.pop(); e=ds.pop(); sr=ds.pop(); d=(e-n)&M16
             for q in range(n-1,-1,-1): s.wb(d+q,s.rb(sr+q))
             ds.append(d)
         elif i==6: s.pc,s.rs[-1]=s.rs[-1],s.pc    # EX: exchange pc (already at the next cell) with the top of the R-stack
-        elif i==10: ds.append(s.rs[-3])           # K = С‚СЂРµС‚РёСЏС‚ РµР»РµРјРµРЅС‚ РЅР° R-СЃС‚РµРєР°
+        elif i==10: ds.append(s.rs[-3])           # K = третият елемент на R-стека
         elif i==12:                               # C@R+
             a=s.rs[-1]; ds.append(s.rb(a)); s.rs[-1]=(a+1)&M16
         elif i==11:                               # C!R+
@@ -99,8 +99,8 @@ class NVM:
         elif i==4: ds.append(s.A)                 # A@
         elif i==5: s.A=ds.pop()                   # A!
         elif i==7: b=ds.pop(); a=ds.pop(); ds.append(M16 if a<b else 0)   # U<
-        elif i==8: s.find()                       # FIND ( s t r -- h f | s 0 )  РІРёР¶ find()
-        elif i==1:                                # CMP ( a1 a2 n -- 0 | a )  a = Р°РґСЂРµСЃСЉС‚ РІ a2 РЅР° РїСЉСЂРІР°С‚Р° СЂР°Р·Р»РёРєР°
+        elif i==8: s.find()                       # FIND ( s t r -- h f | s 0 )  виж find()
+        elif i==1:                                # CMP ( a1 a2 n -- 0 | a )  a = адресът в a2 на първата разлика
             n=ds.pop(); a2=ds.pop(); a1=ds.pop(); r=0
             for q in range(n):
                 if s.rb(a1+q)!=s.rb(a2+q): r=(a2+q)&M16; break
@@ -114,10 +114,10 @@ class NVM:
             ds+= [ts&M16, tl, rem]; s.A=p&M16
         else: raise Exception('extended command %d not implemented'%i)
 
-    def find(s):      # FIND ( s t r -- h f | s 0 )  РєР°РєС‚Рѕ x_find РІ N65FORTH.src
+    def find(s):      # FIND ( s t r -- h f | s 0 )  както x_find в N65FORTH.src
         ds=s.ds; r=ds.pop(); a=ds.pop(); sa=ds.pop(); rh=r>>8; rl=r&255
         nxt=lambda a: (a+1+(s.rb(a)&7)+(s.rb(a)>>3))&M16
-        def byname(a,key):               # -> (h, True) РёР»Рё (0-С‚Р°, False); A = СЃР»РµРґ РёРјРµС‚Рѕ / 0-С‚Р°
+        def byname(a,key):               # -> (h, True) или (0-та, False); A = след името / 0-та
             while True:
                 h=s.rb(a)
                 if h==0: s.A=a; return a,False
@@ -127,11 +127,11 @@ class NVM:
         def out(h,ok,f=1,nf=0):
             if ok: ds.append(h); ds.append(f)
             else: ds.append(sa); ds.append(nf)
-        while rh:                        # РїСЂРµСЃРєР°С‡Р°РЅРµ РЅР° Р·Р°РїРёСЃРё; $FF -> СЃР»РµРґ 1 Р·Р°РїРёСЃ: С‚СЉСЂСЃРµРЅРµ Р·Р° РєРѕРјРїРёР»РёСЂР°РЅРµ
+        while rh:                        # прескачане на записи; $FF -> след 1 запис: търсене за компилиране
             rh-=1
             if s.rb(a)==0: s.A=a; return out(0,False)
             a=nxt(a)
-            if rh==254:                  # "РёРјРµ`", РїРѕСЃР»Рµ "РёРјРµ" (РїРѕСЃР»РµРґРЅРѕС‚Рѕ РёРјРµ Рµ СЃРєСЂРёС‚Рѕ)
+            if rh==254:                  # "име`", после "име" (последното име е скрито)
                 c=s.rb(sa); s.wb(sa,c+1); h,ok=byname(a,sa); s.wb(sa,c)
                 if ok: return out(h,True,1)
                 h,ok=byname(a,sa); return out(h,ok,3,2)
@@ -149,7 +149,7 @@ class NVM:
                 s.A=(a+1+L)&M16; return out(a,True)
             a=nxt(a)
 
-def findx(s):        # (FINDX) ( s t m -- h 1 | s 0 ): РєР»СЋС‡СЉС‚ s = n Р±Р°Р№С‚Р° (n = СЃС‚Р°СЂС€РёСЏ Р±Р°Р№С‚ РЅР° m), СЃСЂР°РІРЅРµРЅРё СЃ n-С‚Рµ Р±Р°Р№С‚Р° СЃР»РµРґ РёРјРµС‚Рѕ; A = СЃР»РµРґ РёРјРµС‚Рѕ / 0-С‚Р°
+def findx(s):        # (FINDX) ( s t m -- h 1 | s 0 ): ключът s = n байта (n = старшия байт на m), сравнени с n-те байта след името; A = след името / 0-та
     n=s.ds.pop()>>8; a=s.ds.pop(); sa=s.ds.pop()
     while True:
         h=s.rb(a)
@@ -157,5 +157,5 @@ def findx(s):        # (FINDX) ( s t m -- h 1 | s 0 ): РєР»СЋС‡СЉС‚ s = n Р±Р°Р№
         p=a+1+(h&7)
         if all(s.rb(p+i)==s.rb(sa+i) for i in range(n)): s.A=p&M16; s.ds.append(a); s.ds.append(1); return
         a=(p+(h>>3))&M16
-NATIVE={}                                         # CODE> РґСѓРјРё, РёР·РїСЉР»РЅСЏРІР°РЅРё С‚СѓРє РЅР° Python (Р·Р°СЃРµРіР° РЅСЏРјР°)
+NATIVE={}                                         # CODE> думи, изпълнявани тук на Python (засега няма)
 def natives(x): return {x.words[k].xt:f for k,f in NATIVE.items() if k in x.words}

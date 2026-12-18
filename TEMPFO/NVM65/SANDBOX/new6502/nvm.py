@@ -1,3 +1,4 @@
+# -*- coding: cp1251 -*-
 # Reference NVM emulator (exact semantics of N65FORTH.ASM)
 M16=0xffff
 def sx(v,b): return v-(1<<b) if v&(1<<(b-1)) else v
@@ -83,7 +84,7 @@ class NVM:
             for q in range(n-1,-1,-1): s.wb(d+q,s.rb(sr+q))
             s.A=d                                   # A = dst
         elif i==6: s.pc,s.rs[-1]=s.rs[-1],s.pc    # EX: exchange pc (already at the next cell) with the top of the R-stack
-        elif i==10: ds.append(s.rs[-3])           # K = Ñ‚Ñ€ÐµÑ‚Ð¸ÑÑ‚ ÐµÐ»ÐµÐ¼ÐµÐ½Ñ‚ Ð½Ð° R-ÑÑ‚ÐµÐºÐ°
+        elif i==10: ds.append(s.rs[-3])           # K = òðåòèÿò åëåìåíò íà R-ñòåêà
         elif i==12:                               # C@R+
             a=s.rs[-1]; ds.append(s.rb(a)); s.rs[-1]=(a+1)&M16
         elif i==11:                               # C!R+

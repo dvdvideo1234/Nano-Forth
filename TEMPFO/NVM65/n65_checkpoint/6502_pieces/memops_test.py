@@ -178,7 +178,7 @@ nibdone:
   nop
 '''
 def build(fix):
-    return asm6502.assemble(HEAD+prep(SRC,fix)+open('pars_fixed.asm').read()+TAIL)
+    return asm6502.assemble(HEAD+prep(SRC,fix)+open('pars_fixed.asm',encoding='cp1251').read()+TAIL)
 try: build(False)
 except Exception as e: print('AS WRITTEN: assembler error ->',str(e)[:90])
 org,code,sym=build(True)

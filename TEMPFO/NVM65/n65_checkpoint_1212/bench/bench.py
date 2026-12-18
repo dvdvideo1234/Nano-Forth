@@ -1,5 +1,6 @@
-# bench.py - СЃСЂР°РІРЅРµРЅРёРµ РЅР° СЃРєРѕСЂРѕСЃС‚С‚Р° NVM65 (new6502) Рё VM65 (65TOKEN) РїРѕРґ py65 (С‚Р°РєС‚ РїРѕ С‚Р°РєС‚)
-# py bench.py   -> С‚Р°Р±Р»РёС†Р° СЃ С‚Р°РєС‚РѕРІРµ РЅР° СЂРµРґ Р·Р° РµРґРЅР°РєРІРё Forth РїСЂРѕРіСЂР°РјРё
+# -*- coding: cp1251 -*-
+# bench.py - сравнение на скоростта NVM65 (new6502) и VM65 (65TOKEN) под py65 (такт по такт)
+# py bench.py   -> таблица с тактове на ред за еднакви Forth програми
 import os, re, sys
 from py65.devices.mpu6502 import MPU
 from py65.memory import ObservableMemory
@@ -12,8 +13,8 @@ for d in (os.path.expanduser('~/mnt/VM65'), r'..\..\..\VM65', '../../../VM65'):
 class Done(Exception): pass
 
 def lines_timing(events, nlines):
-    # events: [(cycles, char)] РїСЂРё РІСЃСЏРєРѕ С‡РµС‚РµРЅРµ РЅР° Р·РЅР°Рє; СЂРµРґ Р·Р°РІСЉСЂС€РІР° СЃ CR/LF
-    # РІСЂРµРјРµ РЅР° СЂРµРґ k = С‚Р°РєС‚РѕРІРµ РѕС‚ РїРѕСЃР»РµРґРЅРёСЏ Р·РЅР°Рє РЅР° СЂРµРґР° РґРѕ РїСЉСЂРІРёСЏ Р·РЅР°Рє РЅР° СЃР»РµРґРІР°С‰РёСЏ
+    # events: [(cycles, char)] при всяко четене на знак; ред завършва с CR/LF
+    # време на ред k = тактове от последния знак на реда до първия знак на следващия
     ends=[]; starts=[]; newline=True
     for cyc,ch in events:
         if newline: starts.append(cyc); newline=False
@@ -65,7 +66,7 @@ def run_vm65(vocab, text):
             if pc==0xF004:
                 if not keys: raise Done()
                 c=keys.pop(0); ev.append((mpu.processorCycles,c)); mpu.y=c; mpu.a=1; rts(); continue
-            if pc==0xF008: rts(); continue                     # INCLUDE: VOCAB РІРµС‡Рµ Рµ РІ inc
+            if pc==0xF008: rts(); continue                     # INCLUDE: VOCAB вече е в inc
             if pc==0xF00C:
                 if inc:
                     l=inc.pop(0).encode('latin1')[:255]
@@ -80,7 +81,7 @@ def run_vm65(vocab, text):
 
 def vm65_vocab():
     S=vm65_syms()
-    names={  # РёРјРµ -> РµС‚РёРєРµС‚ (P_ -> С‚РѕРєРµРЅ+1)
+    names={  # име -> етикет (P_ -> токен+1)
      '=:':None,':':'N_COLON',';`':'N_SEMICOLON','DUP':'P_DUP','DROP':'P_DROP','SWAP':'P_SWAP',
      'OVER':'P_OVER','ROT':'N_ROT','+':'N_ADD','1+':'P_INC','@':'N_FETCH','!':'N_STORE',
      '*':'N_UMUL','U/MOD':'N_UMDIVMOD','TIMES|':'N_XTIMES','EMIT':'N_EMIT','0=':'P_ZEQ',
@@ -94,18 +95,18 @@ def vm65_vocab():
     return v
 
 BENCH=[
- ('РїСЂР°Р·РµРЅ СЂРµРґ (Р±Р°Р·Р°)',          ': Z ;',                                   'Z'),
- ('С†РёРєСЉР» Р±РµР· С‚СЏР»Рѕ 1000x',       ': B0 1000 TIMES| ;',                      'B0'),
- ('РёР·РІРёРєРІР°РЅРµ РЅР° РїСЂР°Р·РЅР° РґСѓРјР°',   ': E ; : B1 1000 TIMES| E ;',              'B1'),
+ ('празен ред (база)',          ': Z ;',                                   'Z'),
+ ('цикъл без тяло 1000x',       ': B0 1000 TIMES| ;',                      'B0'),
+ ('извикване на празна дума',   ': E ; : B1 1000 TIMES| E ;',              'B1'),
  ('1+ 1000x',                   ': B2 0 1000 TIMES| 1+ ; : R2 B2 DROP ;',  'R2'),
  ('ROT ROT SWAP OVER DROP',     ': B3 1 2 3 1000 TIMES| ROT ROT SWAP OVER DROP ; : R3 B3 DROP DROP DROP ;', 'R3'),
- ('Р»РёС‚РµСЂР°Р» Рё +',                ': B4 0 1000 TIMES| 3 + ; : R4 B4 DROP ;', 'R4'),
- ('@ (С‡РµС‚РµРЅРµ РѕС‚ РїР°РјРµС‚С‚Р°)',      ': B5 1000 TIMES| 512 @ DROP ;',           'B5'),
- ('@ Рё ! (DUP @ SWAP !)',       ': B6 1000 TIMES| 512 DUP @ SWAP ! ;',     'B6'),
+ ('литерал и +',                ': B4 0 1000 TIMES| 3 + ; : R4 B4 DROP ;', 'R4'),
+ ('@ (четене от паметта)',      ': B5 1000 TIMES| 512 @ DROP ;',           'B5'),
+ ('@ и ! (DUP @ SWAP !)',       ': B6 1000 TIMES| 512 DUP @ SWAP ! ;',     'B6'),
  ('* (16x16)',                  ': B7 1000 TIMES| 123 45 * DROP ;',        'B7'),
  ('U/MOD',                      ': B8 1000 TIMES| 12345 67 U/MOD DROP DROP ;', 'B8'),
- ('РёРЅС‚РµСЂРїСЂРµС‚Р°С†РёСЏ 24 РґСѓРјРё',      '',  ' '.join(['1 DROP 2 DUP + DROP']*4)),
- ('РєРѕРјРїРёР»Р°С†РёСЏ (: + 16 РґСѓРјРё + ;)','', ': C9 '+' '.join(['1 2 + DROP 3 DUP DROP DROP']*2)+' ;'),
+ ('интерпретация 24 думи',      '',  ' '.join(['1 DROP 2 DUP + DROP']*4)),
+ ('компилация (: + 16 думи + ;)','', ': C9 '+' '.join(['1 2 + DROP 3 DUP DROP DROP']*2)+' ;'),
 ]
 
 def main():
@@ -117,15 +118,15 @@ def main():
     n=len(defs)
     t1=t1[n:n+len(runs)]; t2=t2[n:n+len(runs)]
     base1,base2=t1[0],t2[0]
-    print('%-30s %12s %12s %8s'%('С‚РµСЃС‚','NVM65 С‚Р°РєС‚Р°','VM65 С‚Р°РєС‚Р°','NVM/VM65'))
+    print('%-30s %12s %12s %8s'%('тест','NVM65 такта','VM65 такта','NVM/VM65'))
     for (nm,_,_),a,b in zip(BENCH,t1,t2):
-        if nm.startswith('РїСЂР°Р·РµРЅ'):
+        if nm.startswith('празен'):
             print('%-30s %12d %12d %8.2f'%(nm,a,b,a/b)); continue
-        if nm.startswith('РёР·РІРёРєРІР°РЅРµ') or '1000' in nm or nm in ('ROT ROT SWAP OVER DROP','Р»РёС‚РµСЂР°Р» Рё +','@ (С‡РµС‚РµРЅРµ РѕС‚ РїР°РјРµС‚С‚Р°)','@ Рё ! (DUP @ SWAP !)','* (16x16)','U/MOD'):
+        if nm.startswith('извикване') or '1000' in nm or nm in ('ROT ROT SWAP OVER DROP','литерал и +','@ (четене от паметта)','@ и ! (DUP @ SWAP !)','* (16x16)','U/MOD'):
             x,y=(a-base1)/1000,(b-base2)/1000
-            print('%-30s %12.1f %12.1f %8.2f   (РЅР° Р·Р°РІСЉСЂС‚Р°РЅРµ)'%(nm,x,y,x/y))
+            print('%-30s %12.1f %12.1f %8.2f   (на завъртане)'%(nm,x,y,x/y))
         else:
-            print('%-30s %12d %12d %8.2f   (С†РµР»РёСЏС‚ СЂРµРґ)'%(nm,a-base1,b-base2,(a-base1)/(b-base2)))
+            print('%-30s %12d %12d %8.2f   (целият ред)'%(nm,a-base1,b-base2,(a-base1)/(b-base2)))
     if '-v' in sys.argv:
         print('--- NVM65:\n'+o1+'\n--- VM65:\n'+o2)
 main()

@@ -70,7 +70,7 @@ result:
 nibdone:
   nop
 '''
-x=nibforth.build(open('kernel.f').read(),base=0x4CC)
+x=nibforth.build(open('kernel.f',encoding='cp1251').read(),base=0x4CC)
 E=[]; a=x.latest
 while x.mem[a]:
     n=x.mem[a]&31; E.append((bytes(x.mem[a+1:a+1+n]).decode('latin1'),x.mem[a],x.mem[a+1+n:a+3+n])); a+=n+3

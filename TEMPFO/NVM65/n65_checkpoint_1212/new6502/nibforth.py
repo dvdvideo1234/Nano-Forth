@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# -*- coding: cp1251 -*-
 # nibforth.py - cross compiler: Forth source -> NVM image (16 nibble ops, 4 per 16-bit cell)
 import re, sys
 OPN = dict(QJMP=0,QP2D=1,QDROP=2,QNND=3,QIF=4,QXOR=5,QDUP=6,QPOP=7,QIFM=8,QRSTP=9,QPSH=10,QRLDP=11,QRET=12,QXR=13,Q1P=14,QRDROP=15)
@@ -195,7 +196,7 @@ class X:
             elif T=='FOR-':
                 a=s.mark(0x0000); s.ctl.append(s.here); s.ctl.append(a)
             elif T=='NEXT-': s.resolve(s.ctl.pop()); s.back(s.ctl.pop(),0x8000)
-            elif T in (':`',':'):   # ':' РІСЉС‚СЂРµ РІ РґРµС„РёРЅРёС†РёСЏ = РЅРѕРІ РІС…РѕРґ, РїСЂРѕРґСЉР»Р¶Р°РІР° (РєР°РєС‚Рѕ :` РІ kernel-Р°)
+            elif T in (':`',':'):   # ':' вътре в дефиниция = нов вход, продължава (както :` в kernel-а)
                 s.close(); nm=s.nxt_tok().upper()
                 if not usesrs: s.colons.add(w.name)
                 w=s.define(nm); s.curw=w; usesrs=False
@@ -257,6 +258,6 @@ def build(src,base=0x1000,dtop=0x8000):
     x.finish('COLD')
     return x
 if __name__=='__main__':
-    x=build(open(sys.argv[1]).read())
+    x=build(open(sys.argv[1],encoding='cp1251').read())
     open(sys.argv[2],'wb').write(x.image())
     print('image',hex(x.base),'-',hex(x.end),x.end-x.base,'bytes')
