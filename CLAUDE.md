@@ -1,50 +1,51 @@
-# CLAUDE.md - rules for working on Nano-Forth
+# CLAUDE.md – правила за работа по Nano-Forth
 
-## Language
+## Език
 
-- Reply to the user in Bulgarian.
+- Отговаряй на потребителя на български.
 
-## Text encoding: CP1251
+## Кодиране на текста: CP1251
 
-- All text files of the project are CP1251 (one byte per character, readable under Windows).
-  New and edited files stay CP1251; keep CRLF line endings where the original has them.
-- Python files start with `# -*- coding: cp1251 -*-` and open text files with `encoding='cp1251'`.
-- Shell heredocs and most tools write UTF-8: convert such output to CP1251 before committing
-  (`iconv -f utf-8 -t cp1251`), and never leave UTF-8 bytes in a file that declares cp1251.
-- Characters missing from CP1251:
-  - U+045D (Cyrillic i with grave, the standalone pronoun) -> U+0439 (short i). There is no
-    other reading of the standalone word, so this is always the replacement.
-  - arrow U+2192 -> `->`, minus sign U+2212 -> `-`; other symbols: a plain ASCII equivalent.
-- This file itself is plain ASCII on purpose, so it reads the same in CP1251 and UTF-8.
-- Binary files (.docx, .xlsx, .bin, .com) are not converted.
+- Всички текстови файлове на проекта са в CP1251 (по един байт на знак, четат се и под Windows).
+  Новите и редактираните файлове остават в CP1251; запазвай CRLF там, където го има в оригинала.
+- Python файловете започват с `# -*- coding: cp1251 -*-` и отварят текстовите файлове с `encoding='cp1251'`.
+- Heredoc в обвивката и повечето инструменти пишат UTF-8: преобразувай такъв изход в CP1251 преди
+  запис в хранилището (`iconv -f utf-8 -t cp1251`) и никога не оставяй UTF-8 байтове във файл,
+  който обявява cp1251.
+- Знаци, които ги няма в CP1251:
+  - „ѝ“ (самостоятелното местоимение) се пише „й“ – друг смисъл няма, затова замяната е винаги тази;
+  - „→“ се пише `->`, „−“ (знак минус) се пише `-`; другите символи – с близък ASCII заместител.
+- Изключение: този файл (`CLAUDE.md`) е в UTF-8, защото Claude го чете като UTF-8.
+- Двоичните файлове (.docx, .xlsx, .bin, .com) не се преобразуват.
 
-## Working with files
+## Работа с файлове
 
-- Before overwriting one of the user's files, keep a copy with the suffix `.ORIG`.
-- Do not write into the user's own computer folders unless asked.
-- Files of ideas (such as `NVM65_IDEI.txt`) are append-only: never edit or delete existing text.
+- Преди да презапишеш файл на потребителя, запази копие с наставка `.ORIG`.
+- Не пиши в папките на компютъра на потребителя, освен ако не е поискано.
+- Файловете с идеи (например `NVM65_IDEI.txt`) само се допълват: не редактирай и не трий наличния текст.
 
 ## Git
 
-- Work in a separate branch and open a pull request; never push directly to the main branches.
-- Do not rewrite published history (no force-push) unless asked.
-- In sandboxed sessions GraphQL may be blocked: open pull requests with the REST API
-  (`gh api repos/<owner>/<repo>/pulls -f title=... -f head=... -f base=...`).
+- Работи в отделен клон и отваряй заявка за сливане; никога не пиши директно в основните клонове.
+- Не пренаписвай публикувана история (без force-push), освен ако не е поискано.
+- В затворени среди GraphQL може да е блокиран: заявките за сливане се отварят през REST
+  (`gh api repos/<собственик>/<хранилище>/pulls -f title=... -f head=... -f base=...`).
 
-## Checkpoints
+## Контролни точки
 
-- "CP!" (or the Bulgarian for "checkpoint") means: make a checkpoint (skill `cp`), labelled `CP_YYYY-MM-DD_HHMM`,
-  with a summary .md (goal, done, decisions, files, open questions, next steps) and a copy of the working
-  files. Never delete or overwrite the originals.
+- „CP!“ (или „контролна точка“) означава: направи контролна точка (умението `cp`) с етикет
+  `CP_ГГГГ-ММ-ДД_ЧЧММ`, резюме .md (цел, свършено, решения, файлове, отворени въпроси, следващи стъпки)
+  и копие на работните файлове. Никога не трий и не презаписвай оригиналите.
 
-## This repository
+## Това хранилище
 
-- Working branch: `Threaded` (the default `master` is older). Branch from `Threaded` and target it in PRs.
-- NVM65 (nibble-coded Forth VM for 6502 / Neo6502): `TEMPFO/NVM65/`.
-  - Current sources: `TEMPFO/NVM65/new6502_2026-12-18/` (`N65FORTH.src`, `kernel.f`, `nibforth.py`, `nvm.py`, `XCOMP.F`).
-    Build and test there: `py build.py`, `py test_vm.py` (6502 and NVM must give identical output).
-  - Benchmarks: `TEMPFO/NVM65/bench/`; analysis tables: `TEMPFO/NVM65/tables/`; ISA model: `TEMPFO/NVM65/isa16/`.
-  - Snapshots `TEMPFO/NVM65/_checkpoints/` and `TEMPFO/NVM65/SANDBOX/CP_*`: historical, leave them unchanged
-    (including their encoding).
-- Cell layout reminder: odd cell = 4 nibble ops (slot 3 executes first ... slot 0), even cell = CALL;
-  ops 0, 4, 8, 12 take the rest of the cell as a field and end it; an odd op cannot sit in slot 0.
+- Работният клон е `Threaded` (подразбиращият се `master` е по-стар). Клоновете се правят от `Threaded`
+  и заявките за сливане са към него.
+- NVM65 (нибълно кодирана Forth машина за 6502 / Neo6502): `TEMPFO/NVM65/`.
+  - Текущите изходници: `TEMPFO/NVM65/new6502_2026-12-18/` (`N65FORTH.src`, `kernel.f`, `nibforth.py`, `nvm.py`, `XCOMP.F`).
+    Строене и проверка там: `py build.py`, `py test_vm.py` (6502 и NVM трябва да дават еднакъв изход).
+  - Тестове за скорост: `TEMPFO/NVM65/bench/`; таблици: `TEMPFO/NVM65/tables/`; модел на наборите команди: `TEMPFO/NVM65/isa16/`.
+  - Снимките `TEMPFO/NVM65/_checkpoints/` и `TEMPFO/NVM65/SANDBOX/CP_*` са исторически: остават непроменени
+    (включително кодирането им).
+- Устройство на клетката: нечетна клетка = 4 нибъла (слот 3 се изпълнява пръв ... слот 0), четна клетка = CALL;
+  командите 0, 4, 8 и 12 ползват остатъка от клетката като поле и я завършват; нечетна команда не може да е в слот 0.
