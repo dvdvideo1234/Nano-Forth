@@ -22,7 +22,7 @@ class NVM:
         s.steps+=1
         c=s.rw(s.pc); s.pc=(s.pc+2)&M16
         if not c&1:
-            if c in s.native: s.native[c](s); return   # CODE> дума: машинният и код - тук на Python
+            if c in s.native: s.native[c](s); return   # CODE> дума: машинният й код - тук на Python
             if c==s.biosxt:                          # BIOS ( ay adr -- ay' ) : машинният код на tobios - тук от хоста
                 adr=s.ds.pop(); ay=s.ds.pop(); s.ds.append(s.bios(adr,ay)&0xFFFF); return
             s.rs.append(s.pc); s.pc=c; return

@@ -469,7 +469,7 @@ END-ASM
    SWAP ?XT 0= IF 2DROP 0 EXIT THEN
    C@ $F8 AND 24 = 0= IF DROP 0 EXIT THEN
    A@ 2 + C@ = ;                      \ байтът MTD е след xt-то
-: ,' ' , ;                            \ намира думата от входа и компилира xt-то и
+: ,' ' , ;                            \ намира думата от входа и компилира xt-то й
 : CREATOR ( xt0 .. xtk-1 k -- ) CREATE DUP ,
    FOR- DUP IF 2DUP MTD? DUP 0= IF UNDO THEN ABORT?Z THEN SWAP , NEXT- DROP   \ TO = MTD1:, AT = MTD2: (проверка)
    ,'                                 \ инициализаторът
