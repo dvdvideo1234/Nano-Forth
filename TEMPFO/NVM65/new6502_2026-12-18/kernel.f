@@ -409,7 +409,7 @@ M: TWICE` CALL THEN ;                 \ остатъкът на думата се изпълнява два път
 : ?XT ( xt -- h 1 | xt 0 ) T 2 (FIND) ;   \ ключът е самото xt; A = адресът на xt-то
 : MTD? ( xt n -- f ) SWAP T $83 (FIND) NIP ;   \ тип 3 и [xt][MTD = n] след името
 : >END ( t -- a n ) 0 SWAP BEGIN $FE00 (FIND) 0= WHILE A@ REPEAT A@ SWAP ;   \ края на веригата t и броя на записите
-: ,' ' , ;                            \ намира думата от входа и компилира xt-то и
+: ,' ' , ;                            \ намира думата от входа и компилира xt-то й
 : CREATOR ( xt0 .. xtk-1 k -- ) CREATE DUP ,
    FOR- R@ IF DUP R@ MTD? DUP 0= IF UNDO THEN ABORT?Z THEN , NEXT-   \ TO = MTD1:, AT = MTD2: (проверка); броячът е R@
    ,'                                 \ инициализаторът
