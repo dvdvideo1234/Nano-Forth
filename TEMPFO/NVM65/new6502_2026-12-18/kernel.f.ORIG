@@ -401,7 +401,7 @@ M: TWICE` CALL THEN ;                 \ остатъкът на думата се изпълнява два път
 0 VAR TARGET 32 ALLOT                 \ ключ за търсене (xt)
 : ?XT ( xt -- h 1 | xt 0 ) T 2 (FIND) ;   \ ключът е самото xt; A = адресът на xt-то
 : MTD? ( xt n -- f ) SWAP T $83 (FIND) NIP ;   \ тип 3 и [xt][MTD = n] след името
-: ,' ' , ;                            \ намира думата от входа и компилира xt-то и
+: ,' ' , ;                            \ намира думата от входа и компилира xt-то й
 : CREATOR ( xt0 .. xtk-1 k -- ) CREATE DUP ,
    FOR- DUP IF 2DUP MTD? DUP 0= IF UNDO THEN ABORT?Z THEN SWAP , NEXT- DROP   \ TO = MTD1:, AT = MTD2: (проверка)
    ,'                                 \ инициализаторът
