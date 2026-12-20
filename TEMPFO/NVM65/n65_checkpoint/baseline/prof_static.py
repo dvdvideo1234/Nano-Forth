@@ -1,6 +1,6 @@
 import nibforth as nf, collections, sys
 C=collections.Counter
-src=open('kernel.f').read()
+src=open('kernel.f',encoding='cp1251').read()
 x=nf.X(0x53A,0x8000); x.here=0x53A+2
 nibcells=set(); callcells={}; kinds={}
 orig_open=nf.X._open; orig_call=nf.X.call; orig_colon=nf.X.colon; orig_code=nf.X.code

@@ -1,3 +1,4 @@
+# -*- coding: cp1251 -*-
 # Reference NVM emulator (exact semantics of N65FORTH.ASM)
 M16=0xffff
 def sx(v,b): return v-(1<<b) if v&(1<<(b-1)) else v
@@ -21,8 +22,8 @@ class NVM:
         s.steps+=1
         c=s.rw(s.pc); s.pc=(s.pc+2)&M16
         if not c&1:
-            if c in s.native: s.native[c](s); return   # CODE> Ð´ÑƒÐ¼Ð°: Ð¼Ð°ÑˆÐ¸Ð½Ð½Ð¸ÑÑ‚ Ñ ÐºÐ¾Ð´ - Ñ‚ÑƒÐº Ð½Ð° Python
-            if c==s.biosxt:                          # BIOS ( ay adr -- ay' ) : Ð¼Ð°ÑˆÐ¸Ð½Ð½Ð¸ÑÑ‚ ÐºÐ¾Ð´ Ð½Ð° tobios - Ñ‚ÑƒÐº Ð¾Ñ‚ Ñ…Ð¾ÑÑ‚Ð°
+            if c in s.native: s.native[c](s); return   # CODE> äóìà: ìàøèííèÿò é êîä - òóê íà Python
+            if c==s.biosxt:                          # BIOS ( ay adr -- ay' ) : ìàøèííèÿò êîä íà tobios - òóê îò õîñòà
                 adr=s.ds.pop(); ay=s.ds.pop(); s.ds.append(s.bios(adr,ay)&0xFFFF); return
             s.rs.append(s.pc); s.pc=c; return
         cl=c-1
@@ -34,7 +35,7 @@ class NVM:
             elif op==2: ds.pop()                      # QDROP
             elif op==3:
                 t=ds.pop(); ds[-1]=~(ds[-1]&t)&M16
-            elif op==4 and k==0: raise Exception('Ð¼Ð°ÑˆÐ¸Ð½ÐµÐ½ ÐºÐ¾Ð´ Ð½Ð° $%04X (IF Ð² ÑÐ»Ð¾Ñ‚ 0, Ñ‚Ð¾ÐºÐµÐ½ $6655) - NVM Ð½Ðµ Ð³Ð¾ Ð¸Ð·Ð¿ÑŠÐ»Ð½ÑÐ²Ð°'%s.pc)
+            elif op==4 and k==0: raise Exception('ìàøèíåí êîä íà $%04X (IF â ñëîò 0, òîêåí $6655) - NVM íå ãî èçïúëíÿâà'%s.pc)
             elif op==4:
                 if ds.pop()==0: s.branch(k,cl)
                 return
@@ -87,7 +88,7 @@ class NVM:
             for q in range(n-1,-1,-1): s.wb(d+q,s.rb(sr+q))
             s.A=d                                   # A = dst
         elif i==6: s.pc,s.rs[-1]=s.rs[-1],s.pc    # EX: exchange pc (already at the next cell) with the top of the R-stack
-        elif i==10: ds.append(s.rs[-3])           # K = Ñ‚Ñ€ÐµÑ‚Ð¸ÑÑ‚ ÐµÐ»ÐµÐ¼ÐµÐ½Ñ‚ Ð½Ð° R-ÑÑ‚ÐµÐºÐ°
+        elif i==10: ds.append(s.rs[-3])           # K = òðåòèÿò åëåìåíò íà R-ñòåêà
         elif i==12:                               # C@R+
             a=s.rs[-1]; ds.append(s.rb(a)); s.rs[-1]=(a+1)&M16
         elif i==11:                               # C!R+
@@ -121,7 +122,7 @@ class NVM:
             ds+= [ts&M16, tl, rem]; s.A=p&M16
         else: raise Exception('extended command %d not implemented'%i)
 
-def findx(s):        # (FINDX) ( s t m -- h 1 | s 0 ): ÐºÐ»ÑŽÑ‡ÑŠÑ‚ s = n Ð±Ð°Ð¹Ñ‚Ð° (n = ÑÑ‚Ð°Ñ€ÑˆÐ¸Ñ Ð±Ð°Ð¹Ñ‚ Ð½Ð° m), ÑÑ€Ð°Ð²Ð½ÐµÐ½Ð¸ Ñ n-Ñ‚Ðµ Ð±Ð°Ð¹Ñ‚Ð° ÑÐ»ÐµÐ´ Ð¸Ð¼ÐµÑ‚Ð¾; A = ÑÐ»ÐµÐ´ Ð¸Ð¼ÐµÑ‚Ð¾ / 0-Ñ‚Ð°
+def findx(s):        # (FINDX) ( s t m -- h 1 | s 0 ): êëþ÷úò s = n áàéòà (n = ñòàðøèÿ áàéò íà m), ñðàâíåíè ñ n-òå áàéòà ñëåä èìåòî; A = ñëåä èìåòî / 0-òà
     n=s.ds.pop()>>8; a=s.ds.pop(); sa=s.ds.pop()
     while True:
         h=s.rb(a)

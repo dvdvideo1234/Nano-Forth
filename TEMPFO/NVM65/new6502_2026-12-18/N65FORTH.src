@@ -141,7 +141,14 @@ phay:
 nibdone:
   ldx   nibi
   dex
+  beq   nib_s0    ; слот 0: празен ли е?
   bpl   nibdispatch
+  bmi   next
+nib_s0:
+  lda   cl_lo
+  and   #15
+  beq   next      ; нибъл 0 в слот 0 = край на клетката
+  jmp   nibdispatch
 
 next:
   ldy  pc_y         ; 4
@@ -302,8 +309,8 @@ n_rdrop:                  ; QRDROP  R: ( x -- )
   jsr   rpop
   jmp   nibdone
 
-n_xor:                    ; QXOR  ( a b -- a^b )   pla РїСЉСЂРІРѕ: Р°РґСЂРµСЃРёС‚Рµ РѕСЃС‚Р°РІР°С‚ РІ $01xx
-  pla                     ;   Рё РїСЂРё РїСЂР°Р·РµРЅ СЃС‚РµРє (РЅРµ РЅР°СЃС‚СЉРїРІР° TIB РІ $02xx)
+n_xor:                    ; QXOR  ( a b -- a^b )   pla първо: адресите остават в $01xx
+  pla                     ;   и при празен стек (не настъпва TIB в $02xx)
   tsx
   inx
   inx
@@ -314,7 +321,7 @@ n_xor:                    ; QXOR  ( a b -- a^b )   pla РїСЉСЂРІРѕ: Р°РґСЂРµСЃРёС
   sta   $0101,x
   jmp   nibdone
 
-n_inc1:                   ; Q1P  ( n -- n+1 )   inx: $100,x/$101,x - РЅРµ РёР·Р»РёР·Р° РѕС‚ $01xx
+n_inc1:                   ; Q1P  ( n -- n+1 )   inx: $100,x/$101,x - не излиза от $01xx
   tsx
   inx
   inc   $100,x
@@ -324,33 +331,33 @@ inc1_e:
   jmp   nibdone
 
 n_ifm:
-  ; РїСЉСЂРІРѕ 1- (16-Р±РёС‚РѕРІ РґРµРєСЂРµРјРµРЅС‚ РЅР° TOP), РїРѕСЃР»Рµ СѓСЃР»РѕРІРµРЅ РїСЂРµС…РѕРґ/РѕР±С…РѕРґ
+  ; първо 1- (16-битов декремент на TOP), после условен преход/обход
   pla                 ; top_lo
-  tsx                 ; X СЃРѕС‡Рё РїРѕРґ top_hi ($0101,x = top_hi)
+  tsx                 ; X сочи под top_hi ($0101,x = top_hi)
   sec
   sbc   #$01          ; lo - 1
-  pha                 ; РІСЂСЉС‰Р° РЅРѕРІРёСЏ top_lo, SP РѕСЃС‚Р°РІР° Р±Р°Р»Р°РЅСЃРёСЂР°РЅ
-  bcs   _no_decrhi    ; РЅСЏРјР° Р·Р°РµРј -> РЅРµ РЅР°РјР°Р»СЏРІР° hi
-  dec   $0101,x       ; РёРјР° Р·Р°РµРј -> hi - 1
+  pha                 ; връща новия top_lo, SP остава балансиран
+  bcs   _no_decrhi    ; няма заем -> не намалява hi
+  dec   $0101,x       ; има заем -> hi - 1
 _no_decrhi:
-  lda   $0101,x       ; РЅРѕРІ top_hi СЃР»РµРґ 1-
-  bpl   n_jmp         ; РїСЂРµСЃРєР°С‡Р° Р±Р»РѕРєР° РїСЂРё >= 0
-n_skip:               ; РІР»РёР·Р° РІ Р±Р»РѕРєР° РїСЂРё < 0
+  lda   $0101,x       ; нов top_hi след 1-
+  bpl   n_jmp         ; прескача блока при >= 0
+n_skip:               ; влиза в блока при < 0
   jmp   next
 
-n_bios:           ; РЅРёР±СЉР» 0:  -> JMP РєСЉРј 6502 РєРѕРґР°  (PC_HI:PCY)
-  lda   pc_y          ; y = pcy, РєР°РєС‚Рѕ РїСЂРё РЅРѕСЂРјР°Р»РµРЅ РІС…РѕРґ РІ РїСЂРёРјРёС‚РёРІ
-  sta   tmp           ; tmp:tmp2 = pc_hi:pcy = РєРѕРґСЉС‚ СЃР»РµРґ (;#
+n_bios:           ; нибъл 0:  -> JMP към 6502 кода  (PC_HI:PCY)
+  lda   pc_y          ; y = pcy, както при нормален вход в примитив
+  sta   tmp           ; tmp:tmp2 = pc_hi:pcy = кодът след (;#
   lda   pc_hi
   sta   tmph
-  jsr   rpop          ; РЅРѕРІРёСЏС‚ pc = Р°РґСЂРµСЃР° Р·Р° РІСЂСЉС‰Р°РЅРµ (a:y)
+  jsr   rpop          ; новият pc = адреса за връщане (a:y)
   sta   pc_hi
-  sty   pc_y          ; y = pcy, РєР°РєС‚Рѕ РїСЂРё РЅРѕСЂРјР°Р»РµРЅ РІС…РѕРґ РІ РїСЂРёРјРёС‚РёРІ
-  jmp   (tmp)     ; РјР°С€РёРЅРЅРёСЏС‚ РєРѕРґ СЃРµ РІСЂСЉС‰Р° СЃ jmp next (РєСЂР°Р№ РЅР° РґСѓРјР°С‚Р°) / JMP next / JSR to4th
+  sty   pc_y          ; y = pcy, както при нормален вход в примитив
+  jmp   (tmp)     ; машинният код се връща с jmp next (край на думата) / JMP next / JSR to4th
 
   align
 bios:
-  dw  $6E25         ; DUP 1+ DROP IF: IF РІ СЃР»РѕС‚ 0 РІР·РёРјР° adr РІ cnt -> РјР°С€РёРЅРЅРёСЏС‚ РєРѕРґ РїРѕ-РґРѕР»Сѓ
+  dw  $6E25         ; DUP 1+ DROP IF: IF в слот 0 взима adr в cnt -> машинният код по-долу
   pla
   tay
   pla
@@ -375,6 +382,23 @@ n_if:
 n_jmp:
   ldx   nibi      ; nibnum is in x
   beq   n_skip    ; if nibnum=0
+  cpx   #2        ; полето е 0 -> следващата клетка (запълване)
+  bcc   nj_k1
+  beq   nj_k2
+  lda   cl_hi
+  and   #$0f
+  ora   cl_lo
+  beq   n_skip
+  bne   nj_go
+nj_k2:
+  lda   cl_lo
+  beq   n_skip
+  bne   nj_go
+nj_k1:
+  lda   cl_lo
+  and   #$0f
+  beq   n_skip
+nj_go:
   jsr   rel_ofst  ; in x:a
   clc
   adc   pc_y
@@ -434,7 +458,7 @@ x_sta:                    ; A!  ( a -- )
   jmp   next
 
 x_ult:                    ; U<  ( a b -- f )   f = -1 if a < b (unsigned), else 0
-  pla                     ; b lo   (pla РїСЉСЂРІРѕ - РЅРµ РёР·Р»РёР·Р° РѕС‚ $01xx)
+  pla                     ; b lo   (pla първо - не излиза от $01xx)
   sta   tmp
   pla                     ; b hi
   sta   tmph              ; 
@@ -444,7 +468,7 @@ x_ult:                    ; U<  ( a b -- f )   f = -1 if a < b (unsigned), else 
   sbc   tmph              ; C = 0 <=> a < b
 carry_f:
   lda   #0
-  sbc   #0                ; $FF РїСЂРё a < b, РёРЅР°С‡Рµ 0
+  sbc   #0                ; $FF при a < b, иначе 0
   pha
   pha
   jmp   next
@@ -674,7 +698,7 @@ cp_pg:
   inc  src_hi
   inc  dst_hi
   jmp  cp_pg0
-cp_diff:              ; Р°РґСЂРµСЃСЉС‚ РІ a2 РЅР° РїСЉСЂРІР°С‚Р° СЂР°Р·Р»РёРєР°
+cp_diff:              ; адресът в a2 на първата разлика
   clc
   tya
   adc  dst_lo
@@ -682,26 +706,26 @@ cp_diff:              ; Р°РґСЂРµСЃСЉС‚ РІ a2 РЅР° РїСЉСЂРІР°С‚Р° СЂР°Р·Р»РёРєР°
   lda  dst_hi
   adc  #0
   jmp  nxphay
-cp_ok:                ; СЂР°РІРЅРё: 0
+cp_ok:                ; равни: 0
   lda  #0
   tay
   jmp  nxphay
 
-x_pars:               ; PARS ( delim start len -- adr toklen rest )  A = РїСЉСЂРІРёСЏС‚ РЅРµРїСЂРѕС‡РµС‚РµРЅ Р±Р°Р№С‚
+x_pars:               ; PARS ( delim start len -- adr toklen rest )  A = първият непрочетен байт
   tsx
   jsr  get3           ; cnt = len, dst = start, src_lo = delim, y = 0
   txs
-  lda  dst_lo         ; СѓРєР°Р·Р°С‚РµР» = dst_hi:Y (dst_lo = 0)
+  lda  dst_lo         ; указател = dst_hi:Y (dst_lo = 0)
   sty  dst_lo
   tay
   lda  #0
   sta  tmp
   sta  tmph           ; toklen = 0
-  ldx  cnt_lo         ; Р±СЂРѕСЏС‡ = cnt_hi:X
+  ldx  cnt_lo         ; брояч = cnt_hi:X
 ps_skip:
   txa
   ora  cnt_hi
-  beq  ps_tok         ; Р±СѓС„РµСЂСЉС‚ СЃРІСЉСЂС€Рё РїСЂРµРґРё С‚РѕРєРµРЅ
+  beq  ps_tok         ; буферът свърши преди токен
   lda  (dst_lo),y
   cmp  src_lo
   bne  ps_tok
@@ -711,11 +735,11 @@ ps_tok:
   lda  dst_hi
   pha
   tya
-  pha                 ; РЅР°С‡Р°Р»РѕС‚Рѕ РЅР° С‚РѕРєРµРЅР°
+  pha                 ; началото на токена
 ps_in:
   txa
   ora  cnt_hi
-  beq  ps_end         ; Р±СѓС„РµСЂСЉС‚ СЃРІСЉСЂС€Рё РІ С‚РѕРєРµРЅР°
+  beq  ps_end         ; буферът свърши в токена
   lda  (dst_lo),y
   cmp  src_lo
   beq  ps_del
@@ -726,9 +750,9 @@ ps_in1:
   jsr  ps_adv
   jmp  ps_in
 ps_del:
-  jsr  ps_adv         ; РїРѕРіР»СЉС‰Р° РµРґРёРЅ СЂР°Р·РґРµР»РёС‚РµР»
+  jsr  ps_adv         ; поглъща един разделител
 ps_end:
-  sty  ar_lo          ; A = РїСЉСЂРІРёСЏС‚ РЅРµРїСЂРѕС‡РµС‚РµРЅ Р±Р°Р№С‚
+  sty  ar_lo          ; A = първият непрочетен байт
   lda  dst_hi
   sta  ar_hi
   lda  tmph
@@ -740,7 +764,7 @@ ps_end:
   txa
   pha                 ; rest
   jmp  next
-ps_adv:               ; СѓРєР°Р·Р°С‚РµР» + 1, Р±СЂРѕСЏС‡ - 1
+ps_adv:               ; указател + 1, брояч - 1
   iny
   bne  pa1
   inc  dst_hi
@@ -753,13 +777,13 @@ pa2:
   rts
 
 ;x_find:     ; FIND ( s t r -- h f | s 0 ) s - target; t - top of dictionary; r - regim
-            ; СЂРµР¶РёРјРё:
-            ;   r.hi = 1..254 : Р±СЂРѕРµРЅРµ вЂ“ РїРѕРґРјРёРЅР°РІР° РґРѕ r.hi Р·Р°РїРёСЃР°, s Рµ РЅР°С‚СЂСѓРїРІР°С‡ -> ( s+n f ) f=0 РёРјР° РѕС‰Рµ / 2 РєСЂР°Р№
-            ;   r.hi = $FF    : РєРѕРјРїРёР»РёСЂР°РЅРµ вЂ“ СЃРєСЂРёРІР° РЅР°Р№-РЅРѕРІРёСЏ Р·Р°РїРёСЃ (СЃР°РјРѕ РїСЂРµСЃРєР°С‡Р°РЅРµС‚Рѕ РѕС‚ Р±СЂРѕРµРЅРµС‚Рѕ,
-            ;                   Р·Р° Р±СЉСЂР·РёРЅР°), РїРѕСЃР»Рµ "РёРјРµ`" Рё "РёРјРµ" -> ( h 1 | h 3 | s 2 )
-            ;   r.hi = 0      : С‚СЉСЂСЃРµРЅРµ РїРѕ РёРјРµ (r.lo = 0) РёР»Рё СЃР»РµРґ-РёРјРµ -> ( h 1 | s 0 ):
-            ;                   r.lo 1..2 = s Рµ РєР»СЋС‡СЉС‚ (xt); 3..4 = s + РѕС‰Рµ РµРґРЅР° РєР»РµС‚РєР° (xt + MTD);
-            ;                   >= 5 = s СЃРѕС‡Рё РєР»СЋС‡Р°; bit7 = СЃР°РјРѕ Р·Р°РїРёСЃРё СЃСЉСЃ SSSSS = n
+            ; режими:
+            ;   r.hi = 1..254 : броене – подминава до r.hi записа, s е натрупвач -> ( s+n f ) f=0 има още / 2 край
+            ;   r.hi = $FF    : компилиране – скрива най-новия запис (само прескачането от броенето,
+            ;                   за бързина), после "име`" и "име" -> ( h 1 | h 3 | s 2 )
+            ;   r.hi = 0      : търсене по име (r.lo = 0) или след-име -> ( h 1 | s 0 ):
+            ;                   r.lo 1..2 = s е ключът (xt); 3..4 = s + още една клетка (xt + MTD);
+            ;                   >= 5 = s сочи ключа; bit7 = само записи със SSSSS = n
             ; r.hi - cnt_hi <> 0  search after name {1 = byte; 2 = xt; else s points to target} or
             ; sssss = 3 for: { ($82 = xt + MTD),
             ;  ($81 = byte spetial for reverse engineering (6502,8086) using black board method 
@@ -773,15 +797,15 @@ x_find:
   tsx
   jsr   get3           ; cnt = r, dst = t, src = s; y=0
   txs
-  lda  cnt_hi         ; r.hi = 0  Рё  r.lo (Р±РµР· Р±РёС‚ 7) = 3..4:
-  bne  xf_go          ;   РєР»СЋС‡СЉС‚ Рµ s + РѕС‰Рµ РµРґРЅР° РєР»РµС‚РєР° РѕС‚ СЃС‚РµРєР°
+  lda  cnt_hi         ; r.hi = 0  и  r.lo (без бит 7) = 3..4:
+  bne  xf_go          ;   ключът е s + още една клетка от стека
   lda  cnt_lo
   and  #127
   cmp  #3
   bcc  xf_go
   cmp  #5
   bcs  xf_go
-  pla                 ; РєР»РµС‚РєР°С‚Р° СЃРµ РІР·РёРјР° РўРЈРљ, РїСЂРµРґРё JSR fl_all
+  pla                 ; клетката се взима ТУК, преди JSR fl_all
   sta  cl_lo
   pla
   sta  cl_hi
@@ -789,11 +813,11 @@ xf_go:
   jsr   fl_all         ; 
   ldx  #0
   bcc  fl_noz
-  lda  dst_hi         ; РЅР°РјРµСЂРµРЅРѕ: h = dst (A Рё Y РјРѕР¶Рµ РґР° СЃР° СЂР°Р·РІР°Р»РµРЅРё)
+  lda  dst_hi         ; намерено: h = dst (A и Y може да са развалени)
   ldy  dst_lo
-  bcs  fl_res         ; РІРёРЅР°РіРё
+  bcs  fl_res         ; винаги
 fl_noz:
-  lda  dst_lo         ; A = Р·Р°РІСЉСЂС€РІР°С‰Р°С‚Р° 0
+  lda  dst_lo         ; A = завършващата 0
   sta  ar_lo
   lda  dst_hi
   sta  ar_hi
@@ -817,7 +841,7 @@ an_lp:                ; aftername
   ldy  #0
   lda  (dst_lo),y
   bne  an_hdr
-  clc                 ; РєСЂР°Р№ РЅР° СЂРµС‡РЅРёРєР°
+  clc                 ; край на речника
   rts
 an_hdr:
   tax                 ; x = [SSSSS LLL]
@@ -837,7 +861,7 @@ skip_strict:
   txa                 
   jsr  aftername      ; ar = dst+1+LLL
 fl_ac:
-  dey                 ; s[n-1..0] СЃСЂРµС‰Сѓ ar[n-1..0]
+  dey                 ; s[n-1..0] срещу ar[n-1..0]
   lda  (src_lo),y
   cmp  (ar_lo),y
   bne  an_next
@@ -860,13 +884,13 @@ by_len:
   jmp fl_lp
 
 fl_all:             ; 
-  lda  cnt_hi         ; k Р·Р° РїСЂРµСЃРєР°С‡Р°РЅРµ < 255
+  lda  cnt_hi         ; k за прескачане < 255
   beq  fl_lpz
   cmp  #255
   bne  fl_skipz
 fl_tofcomp:
-  jsr  fl_skip1?      ; РЅР°Р№-РЅРѕРІРѕС‚Рѕ РёРјРµ Рµ СЃРєСЂРёС‚Рѕ
-  bcs  fl_ret2        ; РїСЂР°Р·РµРЅ СЂРµС‡РЅРёРє: f = 2
+  jsr  fl_skip1?      ; най-новото име е скрито
+  bcs  fl_ret2        ; празен речник: f = 2
   sty  cnt_hi         ; pure name search
   sty  cnt_lo         ; only name search
   lda  dst_hi
@@ -877,7 +901,7 @@ fl_tofcomp:
   tax
   inx
   txa
-  sta  (src_lo),y     ; "РёРјРµ`"
+  sta  (src_lo),y     ; "име`"
   jsr  fl_lp
   ldy  #0
   lda  (src_lo),y
@@ -889,32 +913,32 @@ fl_tofcomp:
   tay
   pla
   tax
-  bcs  fl_rts         ; "РёРјРµ`" РЅР°РјРµСЂРµРЅРѕ: f = 1
+  bcs  fl_rts         ; "име`" намерено: f = 1
   sty  dst_lo
   stx  dst_hi
-  jsr  fl_lp          ; "РёРјРµ"
-  jmp  fl_ret1        ; f = 3 РЅР°РјРµСЂРµРЅРѕ / 2 РЅРµ Рµ
+  jsr  fl_lp          ; "име"
+  jmp  fl_ret1        ; f = 3 намерено / 2 не е
 
 fl_skips:
-  inc   src_lo        ; s = Р±СЂРѕСЏС‡ РЅР° РїРѕРґРјРёРЅР°С‚РёС‚Рµ Р·Р°РїРёСЃРё
+  inc   src_lo        ; s = брояч на подминатите записи
   bne   fl_skp
   inc   src_hi
 fl_skp:
   dec   cnt_hi
   beq   fl_skipx
-fl_skipz:             ; r.hi = k (1..254): РїРѕРґРјРёРЅР°РІР° РґРѕ k Р·Р°РїРёСЃР°
-  jsr   fl_skip1?     ; C=1: dst Рµ РЅР° Р·Р°РІСЉСЂС€РІР°С‰Р°С‚Р° 0
+fl_skipz:             ; r.hi = k (1..254): подминава до k записа
+  jsr   fl_skip1?     ; C=1: dst е на завършващата 0
   bcc   fl_skips
   bcs   fl_ret2
 fl_skipx:
-  lda   (dst_lo),y    ; y = 0: СЃР»РµРґРІР°С‰РёСЏС‚ Р·Р°РїРёСЃ РєСЂР°СЏ Р»Рё Рµ?
-  beq   fl_ret2       ; f = 2: A = РєСЂР°СЏ
+  lda   (dst_lo),y    ; y = 0: следващият запис края ли е?
+  beq   fl_ret2       ; f = 2: A = края
 fl_rts:
-  rts                 ; C = 0 (РѕС‚ tonext): f = 0, A = СЃР»РµРґРІР°С‰РёСЏ Р·Р°РїРёСЃ
+  rts                 ; C = 0 (от tonext): f = 0, A = следващия запис
 fl_ret2:
-  clc                 ; f = 2, Р±РµР· С‚СЉСЂСЃРµРЅРµ
-fl_ret1:              ; f = 2 + C: X = 1 Рё РїСЂРµСЃРєР°С‡Р°РЅРµ РЅР° "ldx #0" СЃР»РµРґ JSR fl_all
-  tsx                 ; (РёРґРІР° СЃРµ СЃ JMP/Bxx РѕС‚ РЅРёРІРѕС‚Рѕ РЅР° fl_all; INC РЅРµ РїРёРїР° C)
+  clc                 ; f = 2, без търсене
+fl_ret1:              ; f = 2 + C: X = 1 и прескачане на "ldx #0" след JSR fl_all
+  tsx                 ; (идва се с JMP/Bxx от нивото на fl_all; INC не пипа C)
   inc   $101,x
   bne   fr1
   inc   $102,x
@@ -935,7 +959,7 @@ an_main:            ;
   sta   tmph2
   pla
   cmp   #5
-  bcs   no_targ           ; 1..4: РєР»СЋС‡СЉС‚ Рµ РІ tmph.. (cl_lo/cl_hi РІРµС‡Рµ СЃР° РїРѕРїСЉР»РЅРµРЅРё)
+  bcs   no_targ           ; 1..4: ключът е в tmph.. (cl_lo/cl_hi вече са попълнени)
 only_src:
   lda   #0
   sta   src_hi
@@ -1031,7 +1055,7 @@ aftername2:
   sta   ar_hi
   rts
 
-rpop:             ; РІСЂСЉС‰Р°  A:Y
+rpop:             ; връща  A:Y
     ldx     RSP_X
     lda     1,x
     ldy     0,x
@@ -1045,7 +1069,7 @@ RPH2:
 
 pcpush:
     lda  pc_hi
-rpush:             ; РїСЂРёРµРјР°  A:Y
+rpush:             ; приема  A:Y
     ldx     RSP_X
     dex
     dex

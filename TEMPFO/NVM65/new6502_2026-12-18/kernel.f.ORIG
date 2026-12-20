@@ -1,57 +1,57 @@
 \ ===================================================================
 \ NIBFORTH kernel for the NVM (16 nibble ops, 4 per 16-bit cell)
-\   dictionary: no links, [SSSSS LLL][name][SSSSS Р±Р°Р№С‚Р°: xt, +MTD РїСЂРё 3], name` = immediate
+\   dictionary: no links, [SSSSS LLL][name][SSSSS байта: xt, +MTD при 3], name` = immediate
 \   macros (N:) = packed nibble bodies, inlined;  M: = text macros via EVAL
 \ ===================================================================
-\ РІС…РѕРґ Рё РёР·С…РѕРґ: BIOS ( ay adr -- ay' ) = JSR $F000 / $F004 / $F008 / $F00C СЃ A:Y (РєР°РєС‚Рѕ VM65)
+\ вход и изход: BIOS ( ay adr -- ay' ) = JSR $F000 / $F004 / $F008 / $F00C с A:Y (както VM65)
 $0200 EQU TIB
 
 \ ---------- runtime helpers (plain subroutines) ----------
 CODE LIT      QRLDP QRET END-CODE
 CODE EXECUTE  QPSH QRET END-CODE
-\ РјРµС‚РѕРґРё РЅР° РґСѓРјРёС‚Рµ СЃСЉСЃ СЃС‚РѕР№РЅРѕСЃС‚ [TOSET][xt: TOGET][СЃС‚РѕР№РЅРѕСЃС‚]:  "X" Рё "TO X" СЃР° РїРѕ 1 РєР»РµС‚РєР°
+\ методи на думите със стойност [TOSET][xt: TOGET][стойност]:  "X" и "TO X" са по 1 клетка
 
 \ ---------- primitives = nibble macros ----------
 N: SWAP`  QPSH QXR QPOP QRET ;
 N: OVER`  QPSH QDUP QXR QPOP QRET ;
-N: ROT`   QPSH QPSH QXR QPOP QXR QPOP QRET ;   \ >R >R XR R> XR R> = 2 РєР»РµС‚РєРё
-N: -ROT`  QPSH QXR QPSH QXR QPOP QPOP QRET ;   \ >R XR >R XR R> R> = 2 РєР»РµС‚РєРё ( a b c -- c a b )
+N: ROT`   QPSH QPSH QXR QPOP QXR QPOP QRET ;   \ >R >R XR R> XR R> = 2 клетки
+N: -ROT`  QPSH QXR QPSH QXR QPOP QPOP QRET ;   \ >R XR >R XR R> R> = 2 клетки ( a b c -- c a b )
 N: R@`    QPOP QDUP QPSH QRET ;
 N: INVERT` QDUP QNND QRET ;
 N: AND`   QNND QDUP QNND ;
 N: +`     QP2D QDROP ;
 N: 1-`    QIFM QRET ;
 N: NEG`   1- INVERT ;
-N: R2DROP` QRDROP QDROP ;   \ ( x -- ) R: ( a -- ) : maС…Р° РµРґРёРЅ R Рё РµРґРёРЅ D РµР»РµРјРµРЅС‚ (РЅР°РїСЂ. Р±СЂРѕСЏС‡Р° РЅР° FOR-)
+N: R2DROP` QRDROP QDROP ;   \ ( x -- ) R: ( a -- ) : maха един R и един D елемент (напр. брояча на FOR-)
 N: RSKIP` QRLDP QDROP ;
 N: R2SKIP` QRLDP QRLDP NAND QDROP ;
 N: @`     QPSH QRLDP QPOP QDROP ;
 N: !`     QPSH QRSTP QPOP QDROP ;
 N: (DO)`  QPSH QXR QPOP QPSH QPSH QRET ;
 
-\ РјРµС‚РѕРґРё (С‚РёРї 3 РІ Р·Р°РіР»Р°РІРёРµС‚Рѕ + Р±Р°Р№С‚ MTD = РЅРѕРјРµСЂ РЅР° РјРµС‚РѕРґР°): С‡РµС‚Р°С‚ РґР°РЅРЅРёС‚Рµ СЃРё РѕС‚ Р°РґСЂРµСЃР° РЅР° РІСЂСЉС‰Р°РЅРµ
-MTD: TOGET @R+ RDROP ;         \ ( -- x )  СЃС‚РѕР№РЅРѕСЃС‚С‚Р° СЃР»РµРґ РёР·РІРёРєРІР°РЅРµС‚Рѕ
-MTD: TOGETX @R+ RDROP >R ;     \ СЃРєРѕРє РєСЉРј Р°РґСЂРµСЃР° СЃР»РµРґ РёР·РІРёРєРІР°РЅРµС‚Рѕ (DEFER / VECTOR)
-MTD1: TOSET RSKIP !R+ RDROP ;  \ ( x -- )  Р·Р°РїРёСЃ РІ СЃС‚РѕР№РЅРѕСЃС‚С‚Р° (CMD_BIBL)
-MTD1: SETPOINT RSKIP R> XR !R+ RDROP ;   \ TO РЅР° СѓРєР°Р·Р°С‚РµР»: Р·Р°РїРёСЃРІР° Р°РґСЂРµСЃР° РЎР›Р•Р” "TO X" Рё РёР·Р»РёР·Р° РѕС‚ РґСѓРјР°С‚Р°
-MTD2: ATADR RSKIP RSKIP        \ Р°РґСЂРµСЃСЉС‚ РЅР° РґР°РЅРЅРёС‚Рµ РЅР° РґСѓРјР° СЃ 3 РјРµС‚РѕРґР°
+\ методи (тип 3 в заглавието + байт MTD = номер на метода): четат данните си от адреса на връщане
+MTD: TOGET @R+ RDROP ;         \ ( -- x )  стойността след извикването
+MTD: TOGETX @R+ RDROP >R ;     \ скок към адреса след извикването (DEFER / VECTOR)
+MTD1: TOSET RSKIP !R+ RDROP ;  \ ( x -- )  запис в стойността (CMD_BIBL)
+MTD1: SETPOINT RSKIP R> XR !R+ RDROP ;   \ TO на указател: записва адреса СЛЕД "TO X" и излиза от думата
+MTD2: ATADR RSKIP RSKIP        \ адресът на данните на дума с 3 метода
 MTD: DOVAR R> ;
-: J K ;   \ K = 3-С‚Рё РµР»РµРјРµРЅС‚ РЅР° R; РёР·РІРёРєР°РЅР°, J РґР°РІР° 2-СЂРёСЏ РµР»РµРјРµРЅС‚ РЅР° РІРёРєР°С‰РёСЏ
-: I J ;   \ I = РІСЉСЂС…СЉС‚ РЅР° R РЅР° РІРёРєР°С‰РёСЏ
+: J K ;   \ K = 3-ти елемент на R; извикана, J дава 2-рия елемент на викащия
+: I J ;   \ I = върхът на R на викащия
 : - NEG + ;
 : OR  DUP NAND >R XR R> DUP NAND NAND ;
 : 2DUP OVER OVER ;
 
-\ XH / XT (XDP / XDICT РѕС‚ VM65): СЃС‚РѕР№РЅРѕСЃС‚С‚Р°, РѕСЃС‚Р°С‚СЉРєСЉС‚ РЅР° РёР·РІРёРєРІР°С‰РёСЏ, TO; РєР»РµС‚РєР°С‚Р° TOSET Рµ РјРµС‚РѕРґСЉС‚ TO РЅР° H / T
+\ XH / XT (XDP / XDICT от VM65): стойността, остатъкът на извикващия, TO; клетката TOSET е методът TO на H / T
 : XH CALL EX TOSET THEN ,<             \ ( .. H -- .. H' )
-0 CONST H                              \ H = РєСЉРґРµС‚Рѕ СЃРµ РїРёС€Рµ (DP)
+0 CONST H                              \ H = където се пише (DP)
 : XT CALL EX TOSET THEN ,<             \ ( .. T -- .. T' )
-0 CONST T                              \ T = РІСЉСЂС…СЉС‚ РЅР° СЂРµС‡РЅРёРєР° (LATEST); H Рё T СЃРµ Р·Р°РґР°РІР°С‚ РѕС‚ nibforth
+0 CONST T                              \ T = върхът на речника (LATEST); H и T се задават от nibforth
 0 VALUE CELLP  0 VALUE SLOT
 0 VALUE ETIB  0 VALUE LTIB  0 VALUE #TIB  0 VALUE SAVEDP  0 VALUE SAVELAT
-0 VALUE FE  0 POINT FOUND  0 VALUE TOKA  0 VALUE TOKL   \ FOUND СЃРµ Р·Р°РґР°РІР° РѕС‚ ,< РІ COLD
+0 VALUE FE  0 POINT FOUND  0 VALUE TOKA  0 VALUE TOKL   \ FOUND се задава от ,< в COLD
 
-N: NIP` SWAP DROP ;     ' NIP` 2 + =: NIP       \ РґРѕ 4 РѕРїРєРѕРґР° РІ 1 РєР»РµС‚РєР° -> РІРіСЂР°Р¶РґР° СЃРµ
+N: NIP` SWAP DROP ;     ' NIP` 2 + =: NIP       \ до 4 опкода в 1 клетка -> вгражда се
 : TUCK SWAP OVER ;
 N: 2DROP` DROP DROP ;   ' 2DROP` 2 + =: 2DROP
 : ?DUP DUP IF DUP THEN ;
@@ -60,8 +60,8 @@ N: NEGATE` INVERT 1+ ;  ' NEGATE` 2 + =: NEGATE
 : = XOR 0= ;
 : <> XOR 0= 0= ;
 : 0< $8000 AND 0= 0= ;
-\ РјР°РєСЂРѕСЃРёС‚Рµ СЃРµ РїРёС€Р°С‚ "N: РёРјРµ` РЅРёР±СЉР»Рё ;" (РєРѕРјРїРёР»РёСЂР°С‰Р° РґСѓРјР° СЃ РјРµС‚РѕРґ DONIB); РІС‚РѕСЂРѕС‚Рѕ РёРјРµ (РёРЅС‚РµСЂРїСЂРµС‚РёСЂР°РЅРµ, ', EXECUTE) СЃРµ Р·Р°РґР°РІР° СЏРІРЅРѕ = С‚СЏР»РѕС‚Рѕ
-\ РІС‚РѕСЂРёС‚Рµ РёРјРµРЅР° РЅР° РѕРїРєРѕРґРёС‚Рµ (Р·Р° РёРЅС‚РµСЂРїСЂРµС‚РёСЂР°РЅРµ / ' / EXECUTE) = РєСЂР°С‚РєРё С‚РµР»Р°
+\ макросите се пишат "N: име` нибъли ;" (компилираща дума с метод DONIB); второто име (интерпретиране, ', EXECUTE) се задава явно = тялото
+\ вторите имена на опкодите (за интерпретиране / ' / EXECUTE) = кратки тела
 CODE DUP QDUP QRET END-CODE
 CODE DROP QDROP QRET END-CODE
 CODE NAND QNND QRET END-CODE
@@ -75,7 +75,7 @@ CODE CMOVE> QCMOVEU QRET END-CODE
 ' OVER` 2 + =: OVER   ' ROT` 2 + =: ROT   ' -ROT` 2 + =: -ROT   
 ' INVERT` 2 + =: INVERT   ' AND` 2 + =: AND   
 ' +` 2 + =: +
-: 2- 1-                               \ РїР°РґР° РІ 1- (РІС‚РѕСЂРѕС‚Рѕ РёРјРµ РЅР° 1-)
+: 2- 1-                               \ пада в 1- (второто име на 1-)
 : 1- 1- ;
 ' NEG` 2 + =: NEG   ' @` 2 + =: @   ' !` 2 + =: !
 
@@ -88,44 +88,44 @@ N: 2*` DUP + ;          ' 2*` 2 + =: 2*
 : U2/ 0 +2/ NIP ;
 : +! DUP >R @ + R> ! ;
 : C! >R C!R+ RDROP ;                 \ ( b a -- )
-: C@A+ ( -- c ) A@ >R C@R+ R> A! ;   \ Р±Р°Р№С‚ РѕС‚ Р°РґСЂРµСЃР° РІ A, A + 1 (РґСѓРјР°: 5 РѕРїРєРѕРґР° РЅРµ СЃРµ РїРѕР±РёСЂР°С‚ РІ 1 РєР»РµС‚РєР°)
-0 VAR TBUF 128 CLARY                 \ Р±СѓС„РµСЂ Р·Р° С‚РѕРєРµРЅР° (РѕРіСЂР°РЅРёС‡РµРЅРёРµ 128)
-\ РіСЂРµС€РєРё (РєР°РєС‚Рѕ VM65): (R. РІР·РёРјР° РІРіСЂР°РґРµРЅРёСЏ РЅРёР· СЃР»РµРґ РёР·РІРёРєРІР°РЅРµС‚Рѕ; f <> 0 -> ERROR (СЃСЉРѕР±С‰РµРЅРёРµ + СЂРµСЃС‚Р°СЂС‚)
-0 VECTOR ERRV                        \ ( a n -- ) РїРµС‡Р°С‚Р° СЃСЉРѕР±С‰РµРЅРёРµС‚Рѕ
-: UNDO SAVEDP TO H SAVELAT TO T ;   \ РІСЂСЉС‰Р° H Рё T РѕС‚РїСЂРµРґРё РїРѕСЃР»РµРґРЅРѕС‚Рѕ РёРјРµ (SAVEH)
-MTD: (R. ( f -- ) C@R+ SWAP IF R> SWAP   \ R = РЅРёР·СЉС‚: C@R+ = РґСЉР»Р¶РёРЅР°С‚Р°, R -> Р·РЅР°С†РёС‚Рµ
+: C@A+ ( -- c ) A@ >R C@R+ R> A! ;   \ байт от адреса в A, A + 1 (дума: 5 опкода не се побират в 1 клетка)
+0 VAR TBUF 128 CLARY                 \ буфер за токена (ограничение 128)
+\ грешки (както VM65): (R. взима вградения низ след извикването; f <> 0 -> ERROR (съобщение + рестарт)
+0 VECTOR ERRV                        \ ( a n -- ) печата съобщението
+: UNDO SAVEDP TO H SAVELAT TO T ;   \ връща H и T отпреди последното име (SAVEH)
+MTD: (R. ( f -- ) C@R+ SWAP IF R> SWAP   \ R = низът: C@R+ = дължината, R -> знаците
 : ERROR ( a n -- ) COMPILING? IF UNDO THEN
-   ERRV FORTH THEN R> + 1+ -2 AND >R ;   \ FORTH: R- Рё D-СЃС‚РµРєСЉС‚ СЃР° РєСЂСЉРіРѕРІРё; Р±РµР· РіСЂРµС€РєР° -> РІСЂСЉС‰Р°РЅРµ СЃР»РµРґ РЅРёР·Р°
-: ABORT?Z 0=                         \ ( n -- )  n = 0 -> РіСЂРµС€РєР°
-: ABORT? (R. ," ?" ;                 \ ( f -- )  f <> 0 -> РіСЂРµС€РєР° "?"
-MTD: ?SKIP DUP IF EXIT THEN RSKIP ;   \ ( f -- f )  f = 0: РїСЂРµСЃРєР°С‡Р° СЃР»РµРґРІР°С‰Р°С‚Р° РєР»РµС‚РєР° РЅР° РёР·РІРёРєРІР°С‰РёСЏ (SKIP? РІСЉРІ VM65)
-MTD: RHOOK @R+ XR >R ;               \ xt-С‚Рѕ СЃР»РµРґ РёР·РІРёРєРІР°РЅРµС‚Рѕ СЃРµ РёР·РїСЉР»РЅСЏРІР° РїСЂРё РєСЂР°СЏ РЅР° РґСѓРјР°С‚Р° (РєСѓРєР°)
+   ERRV FORTH THEN R> + 1+ -2 AND >R ;   \ FORTH: R- и D-стекът са кръгови; без грешка -> връщане след низа
+: ABORT?Z 0=                         \ ( n -- )  n = 0 -> грешка
+: ABORT? (R. ," ?" ;                 \ ( f -- )  f <> 0 -> грешка "?"
+MTD: ?SKIP DUP IF EXIT THEN RSKIP ;   \ ( f -- f )  f = 0: прескача следващата клетка на извикващия (SKIP? във VM65)
+MTD: RHOOK @R+ XR >R ;               \ xt-то след извикването се изпълнява при края на думата (кука)
 MTD: DROP| EX DROP ;
-\ РѕР±С…РІР°С‚ (VM65): (<=.<? ( x -- f ) Рё (D<=.<? ( x -- x f ) СЃ РґРІРµ РєР»РµС‚РєРё A B СЃР»РµРґ РёР·РІРёРєРІР°РЅРµС‚Рѕ: A <= x < B
+\ обхват (VM65): (<=.<? ( x -- f ) и (D<=.<? ( x -- x f ) с две клетки A B след извикването: A <= x < B
 MTD: (D<=.<? DUP
 MTD: (<=.<? @R+ @R+
-: WITHIN ( x lo hi -- f ) OVER - >R - R> U< ;                 \ РѕСЃС‚Р°С‚СЉРєСЉС‚ РЅР° РёР·РІРёРєРІР°С‰РёСЏ СЃРµ РёР·РїСЉР»РЅСЏРІР°, РїРѕСЃР»Рµ DROP (CMD_BIBL)
+: WITHIN ( x lo hi -- f ) OVER - >R - R> U< ;                 \ остатъкът на извикващия се изпълнява, после DROP (CMD_BIBL)
 : BL 32 ;
-: PARSE ( char -- adr len )          \ PARS (РјР°С€РёРЅРµРЅ РєРѕРґ); РѕСЃС‚Р°С‚СЉРєСЉС‚ Рµ РЅРѕРІРёСЏС‚ LTIB
-   ETIB LTIB - LTIB (PARS) TO LTIB  2DUP TO TOKL TO TOKA ;   \ TOKA/TOKL = С†РµР»РёСЏС‚ С‚РѕРєРµРЅ (Р·Р° С‡РёСЃР»Р°С‚Р°)
-\ РµРґРЅР° РІРµСЂРёРіР° (РєР°РєС‚Рѕ CMD_BIBL): TOKEN РІРёРєР° РєРѕРґР° СЃР»РµРґ THEN, РїРѕСЃР»Рµ РїСЂРѕРґСЉР»Р¶Р°РІР° РІ DUPC@ -> C@
-: TOKEN? RHOOK ABORT?Z              \ ( -- wbuf )  РїСЂР°Р·РЅРѕ РёРјРµ -> РіСЂРµС€РєР°
+: PARSE ( char -- adr len )          \ PARS (машинен код); остатъкът е новият LTIB
+   ETIB LTIB - LTIB (PARS) TO LTIB  2DUP TO TOKL TO TOKA ;   \ TOKA/TOKL = целият токен (за числата)
+\ една верига (както CMD_BIBL): TOKEN вика кода след THEN, после продължава в DUPC@ -> C@
+: TOKEN? RHOOK ABORT?Z              \ ( -- wbuf )  празно име -> грешка
 : TOKEN CALL                         \ ( -- wbuf len )
 : DUPC@ DUP
 : C@ >R C@R+ RDROP EXIT
    THEN BL
-: WORD ( char -- wbuf ) 7            \ РёРјРµРЅР°С‚Р° СЃР° РґРѕ 7 Р·РЅР°РєР°
-: PARS< ( char limit -- wbuf )       \ РѕРіСЂР°РЅРёС‡РµРЅ С‚РѕРєРµРЅ РІ TBUF
+: WORD ( char -- wbuf ) 7            \ имената са до 7 знака
+: PARS< ( char limit -- wbuf )       \ ограничен токен в TBUF
    >R PARSE R> MIN TBUF
-: S>"! ( src len dst -- dst )        \ MAKESTR: [len][Р·РЅР°С†Рё]["`" 0]
-   DUP >R >R DUP C!R+ XR R> CMOVE R> DROP| SWAP 96 SWAP   \ ( dst 96 РєСЂР°Р№ ) -> !+ : "`" СЃР»РµРґ РёРјРµС‚Рѕ
+: S>"! ( src len dst -- dst )        \ MAKESTR: [len][знаци]["`" 0]
+   DUP >R >R DUP C!R+ XR R> CMOVE R> DROP| SWAP 96 SWAP   \ ( dst 96 край ) -> !+ : "`" след името
 : !+ ( w a -- a+2 ) >R !R+ R> ;
-: TOKN ( -- a n ) TOKA TOKL ;        \ С†РµР»РёСЏС‚ РїРѕСЃР»РµРґРµРЅ С‚РѕРєРµРЅ (TBUF Рµ РѕС‚СЂСЏР·Р°РЅ РґРѕ 7)
+: TOKN ( -- a n ) TOKA TOKL ;        \ целият последен токен (TBUF е отрязан до 7)
 : +C! >R C@R+ + C!R- RDROP ;          \ ( b a -- )  memb[a] += b   (CMD_BIBL)
 
 
-: (A) A@ XR >R EX R> A! ;              \ РїР°Р·Рё A, РёР·РїСЉР»РЅСЏРІР° РѕСЃС‚Р°С‚СЉРєР° РЅР° РёР·РІРёРєРІР°С‰РёСЏ, РІСЂСЉС‰Р° A (РєР°РєС‚Рѕ (BASE))
-: B* ( u -- u*BASE ) (A) DROP| BASE    \ СѓРјРЅРѕР¶Р°РІР° РїРѕ BASE, РїР°Р·Рё A (DROP| РјР°С…Р° СЃС‚Р°СЂС€Р°С‚Р° РїРѕР»РѕРІРёРЅР°)
+: (A) A@ XR >R EX R> A! ;              \ пази A, изпълнява остатъка на извикващия, връща A (както (BASE))
+: B* ( u -- u*BASE ) (A) DROP| BASE    \ умножава по BASE, пази A (DROP| маха старшата половина)
 : UM* A! 0 16 +* ;
 : * UM* DROP ;
 : UM/MOD A! 16 -/ SWAP ;
@@ -135,9 +135,9 @@ MTD: (<=.<? @R+ @R+
 : / /MOD NIP ;
 : MOD /MOD DROP ;
 
-\ TIMES  ( xt n -- )  РёР·РїСЉР»РЅСЏРІР° xt n РїСЉС‚Рё
-\ TIMES| ( n -- )     РёР·РїСЉР»РЅСЏРІР° n РїСЉС‚Рё РѕСЃС‚Р°С‚СЉРєР° РѕС‚ РІРёРєР°С‰Р°С‚Р° РґСѓРјР°, РїРѕСЃР»Рµ РёР·Р»РёР·Р° Рё РѕС‚ РЅРµСЏ
-\   XR DUP XR >R: РєРѕРїРёРµ РЅР° РїСЂРѕРґСЉР»Р¶РµРЅРёРµС‚Рѕ РЅР° D, Р±СЂРѕСЏС‡СЉС‚ РїРѕРґ РЅРµРіРѕ РЅР° R (Р±РµР· J); 0 TIMES| РЅРµ РёР·РїСЉР»РЅСЏРІР° РЅРёС‰Рѕ
+\ TIMES  ( xt n -- )  изпълнява xt n пъти
+\ TIMES| ( n -- )     изпълнява n пъти остатъка от викащата дума, после излиза и от нея
+\   XR DUP XR >R: копие на продължението на D, броячът под него на R (без J); 0 TIMES| не изпълнява нищо
 : TIMES >R XR : TIMES| FOR- XR DUP XR >R EXECUTE R> NEXT- DROP RDROP ;
 
 : (LOOP) R> R> R> SWAP 1+ SWAP 2DUP XOR
@@ -145,14 +145,14 @@ MTD: (<=.<? @R+ @R+
 
 \ ---------- fast block ops: pointer in R, second pointer in A (XA swaps) ----------
 : COUNT DUP 1+ SWAP C@ ;
-: MEMW= ( a1 a2 n -- a|0 ) 2*     \ СЃСЂР°РІРЅСЏРІР° n РєР»РµС‚РєРё
-: MEMC= ( a1 a2 n -- a|0 ) (MEM= ;     \ РјР°С€РёРЅРµРЅ (MEM=: 0 РїСЂРё СЂР°РІРµРЅСЃС‚РІРѕ, РёРЅР°С‡Рµ Р°РґСЂРµСЃСЉС‚ РІ a2 РЅР° РїСЉСЂРІР°С‚Р° СЂР°Р·Р»РёРєР°
+: MEMW= ( a1 a2 n -- a|0 ) 2*     \ сравнява n клетки
+: MEMC= ( a1 a2 n -- a|0 ) (MEM= ;     \ машинен (MEM=: 0 при равенство, иначе адресът в a2 на първата разлика
 : MOVEW ( src dst n -- dst' )  2* CMOVE ;
 
 \ ---------- I/O ----------
 : BEMIT ( c -- ) $F000 BIOS DROP ;
 ' BEMIT VECTOR EMIT
-: BKEY ( -- c ) BEGIN 0 $F004 BIOS DUP $FF00 AND UNTIL $FF AND ;   \ A <> 0 -> РёРјР° Р·РЅР°Рє
+: BKEY ( -- c ) BEGIN 0 $F004 BIOS DUP $FF00 AND UNTIL $FF AND ;   \ A <> 0 -> има знак
 ' BKEY VECTOR KEY
 : CR 10 EMIT ;
 : SPACE 32 EMIT ;
@@ -164,7 +164,7 @@ MTD: (<=.<? @R+ @R+
 : . DUP 0< IF 45 EMIT NEGATE THEN UDOT SPACE ;
 
 \ ---------- input ----------
-: >TIB ( a n -- ) DUP TO LTIB + TO ETIB ;   \ РІС…РѕРґСЉС‚: ETIB = РєСЂР°СЏС‚, LTIB = РєРѕР»РєРѕ РѕСЃС‚Р°РІР°С‚ (РєР°РєС‚Рѕ VM65)
+: >TIB ( a n -- ) DUP TO LTIB + TO ETIB ;   \ входът: ETIB = краят, LTIB = колко остават (както VM65)
 : ACCE ( a n -- a len ) >R 0 TO #TIB
    BEGIN BKEY DUP 13 = OVER 10 = OR 0=
    WHILE
@@ -173,37 +173,37 @@ MTD: (<=.<? @R+ @R+
       ELSE #TIB R@ <
          IF DUP BEMIT OVER #TIB + C! #TIB 1+ TO #TIB ELSE DROP THEN
       THEN
-   REPEAT DROP RDROP #TIB SPACE ;     \ Р±РµР· CR: РёР·С…РѕРґСЉС‚ Рµ РЅР° СЃСЉС‰РёСЏ СЂРµРґ
+   REPEAT DROP RDROP #TIB SPACE ;     \ без CR: изходът е на същия ред
 ' ACCE VECTOR ACCEPT
 : MORE LTIB ;
 : CH ETIB LTIB - C@ ;
-: +IN LTIB IF LTIB 1- TO LTIB THEN ;   \ СЃР»РµРґРІР°С‰РёСЏС‚ Р·РЅР°Рє
+: +IN LTIB IF LTIB 1- TO LTIB THEN ;   \ следващият знак
 : INCB >R C@R+ 1+ C!R- RDROP ;   \ INCB ( a -- ) memb[a]++
 : DECB >R C@R+ 1- C!R- RDROP ;   \ DECB ( a -- ) memb[a]--
 
 \ ---------- dictionary search (exact name; 16-bit compare) ----------
 : >XT DUP C@ 7 AND + 1+ @ ;
 : NEXTE DUP C@ DUP 7 AND SWAP U2/ U2/ U2/ + 1+ + ;   \ 1 + LLL + SSSSS
-: ,<` TO FOUND                 \ РёРЅС‚РµСЂРїСЂРµС‚Р°С‚РѕСЂ: FOUND := FIND (РєРѕРґСЉС‚ РІРµРґРЅР°РіР° СЃР»РµРґ С‚РѕРІР°)
-: FIND ( s -- xt 1 | 0 ) T 0 (FIND) IF TO FE A@ @ 1 ELSE DROP 0 THEN ;   \ A = СЃР»РµРґ РёРјРµС‚Рѕ = xt
+: ,<` TO FOUND                 \ интерпретатор: FOUND := FIND (кодът веднага след това)
+: FIND ( s -- xt 1 | 0 ) T 0 (FIND) IF TO FE A@ @ 1 ELSE DROP 0 THEN ;   \ A = след името = xt
 
-\ ---------- СЂРµР¶РёРј Р±РµР· STATE (РєР°РєС‚Рѕ VM65): FOUND = FIND (РёРЅС‚РµСЂРїСЂРµС‚РёСЂР°РЅРµ) РёР»Рё FINDC (РєРѕРјРїРёР»РёСЂР°РЅРµ) ----------
-\   FIND  ( s -- xt 1 | 0 )                 0 = С‡РёСЃР»Рѕ,   1 = РёР·РїСЉР»РЅРё
-\   FINDC ( s -- xt 1 | 2 | xt 3 )  РїСЉСЂРІРѕ "РёРјРµ`" -> 1;  РїРѕСЃР»Рµ "РёРјРµ": 3 = РєРѕРјРїРёР»РёСЂР°Р№ РёР·РІРёРєРІР°РЅРµ, 2 = Р»РёС‚РµСЂР°Р»
-: >, TO FOUND                  \ РєРѕРјРїРёР»Р°С‚РѕСЂ: FOUND := FINDC (РєРѕРґСЉС‚ РІРµРґРЅР°РіР° СЃР»РµРґ С‚РѕРІР°)
-: FINDC ( s -- xt 1 | 2 | xt 3 ) T $FF00 (FIND)   \ РјР°С€РёРЅРЅРѕ: "РёРјРµ`", РїРѕСЃР»Рµ "РёРјРµ"; РїРѕСЃР»РµРґРЅРѕС‚Рѕ РёРјРµ Рµ СЃРєСЂРёС‚Рѕ
+\ ---------- режим без STATE (както VM65): FOUND = FIND (интерпретиране) или FINDC (компилиране) ----------
+\   FIND  ( s -- xt 1 | 0 )                 0 = число,   1 = изпълни
+\   FINDC ( s -- xt 1 | 2 | xt 3 )  първо "име`" -> 1;  после "име": 3 = компилирай извикване, 2 = литерал
+: >, TO FOUND                  \ компилатор: FOUND := FINDC (кодът веднага след това)
+: FINDC ( s -- xt 1 | 2 | xt 3 ) T $FF00 (FIND)   \ машинно: "име`", после "име"; последното име е скрито
    DUP 2 = IF NIP EXIT THEN SWAP TO FE A@ @ SWAP ;
 : COMPILING? ['] FOUND 2 + @ ['] FINDC = ;
 
 \ ---------- compiler ----------
-0 VALUE HOFS                 \ РѕС‚РјРµСЃС‚РІР°РЅРµ: Р°РґСЂРµСЃ РІ С†РµР»С‚Р° = Р°РґСЂРµСЃ РІ РїР°РјРµС‚С‚Р° + HOFS (Р·Р° РҐРљРћРњРџ)
-: HERE H HOFS + ;           \ С†РµР»РµРІРёСЏС‚ Р°РґСЂРµСЃ (xt РІ Р·Р°РіР»Р°РІРёСЏС‚Р°); H = РєСЉРґРµС‚Рѕ СЃРµ РїРёС€Рµ
+0 VALUE HOFS                 \ отместване: адрес в целта = адрес в паметта + HOFS (за ХКОМП)
+: HERE H HOFS + ;           \ целевият адрес (xt в заглавията); H = където се пише
 : ALLOT H + TO H ;
 : , H ! 2 ALLOT ;
 : C, H C! 1 ALLOT ;
 : ALIGNED ( a -- a' ) 1+ -2 AND ;
-: CLOSE 0 TO CELLP                   \ РІСЃСЏРєР° РЅРѕРІР° РєР»РµС‚РєР° РєРѕРґ Р·Р°РїРѕС‡РІР° РЅР° С‡РµС‚РµРЅ Р°РґСЂРµСЃ (СЃР»РµРґ C, Рё РЅРёР·РѕРІРµ)
-: ALIGN HERE 1 AND IF $EA C, THEN ;  \ Р·Р°РїСЉР»РІР°РЅРµ СЃ NOP РЅР° 6502 ($EA)
+: CLOSE 0 TO CELLP                   \ всяка нова клетка код започва на четен адрес (след C, и низове)
+: ALIGN HERE 1 AND IF $EA C, THEN ;  \ запълване с NOP на 6502 ($EA)
 : `OPEN H TO CELLP 1 , 3 TO SLOT ;
 : `WT DUP 3 = IF DROP 4096 EXIT THEN DUP 2 = IF DROP 256 EXIT THEN 1 = IF 16 ELSE 1 THEN ;
 : OP, CELLP 0= IF `OPEN THEN
@@ -211,10 +211,10 @@ MTD: (<=.<? @R+ @R+
    DUP SLOT `WT * CELLP @ OR CELLP !
    SLOT 1- TO SLOT
    DUP 4 = OVER 8 = OR SLOT 0< OR SWAP 12 = OR IF CLOSE THEN ;
-: CALL, CLOSE XLT , ;              \ XLT: РїСЂРё РҐРљРћРњРџ РїСЂРµРІРµР¶РґР° xt РЅР° РґРѕРјР°РєРёРЅР° РІ xt РЅР° С†РµР»С‚Р° (РёРЅР°С‡Рµ NOOP)
-: `0LIT, 6 OP, 6 OP, 5 OP, ;          \ 0 = DUP DUP XOR (3 РЅРёР±СЉР»Р°)
+: CALL, CLOSE XLT , ;              \ XLT: при ХКОМП превежда xt на домакина в xt на целта (иначе NOOP)
+: `0LIT, 6 OP, 6 OP, 5 OP, ;          \ 0 = DUP DUP XOR (3 нибъла)
 : LIT, ( x -- ) DUP 0= IF DROP `0LIT, EXIT THEN
-   DUP 1+ 0= IF CELLP 0= SLOT 3 = OR IF DROP `0LIT, 8 OP, EXIT THEN THEN   \ -1 РЅР° РіСЂР°РЅРёС†Р°С‚Р° = 1 РєР»РµС‚РєР°
+   DUP 1+ 0= IF CELLP 0= SLOT 3 = OR IF DROP `0LIT, 8 OP, EXIT THEN THEN   \ -1 на границата = 1 клетка
    ['] LIT CALL, , ;
 : ESC, ( id -- )
    CELLP 0= IF `OPEN THEN
@@ -235,22 +235,22 @@ MTD: (<=.<? @R+ @R+
    16 U/MOD 1 `NIBOP ?DUP IF `FIN EXIT THEN
    DUP 12 = IF DROP 2 EXIT THEN DUP IF OP, ELSE DROP THEN 0 ;
 : INLINE, BEGIN DUP @ `CELLOP SWAP 2 + SWAP 2 = UNTIL DROP ;
-: ?FAR ( off -- off ) DUP 2048 + 4096 U< ABORT?Z ;   \ РїСЂРµС…РѕРґСЉС‚ Рµ 12 Р±РёС‚Р°: -2048..2046
-: `PATCH $0FFE AND 1+ OVER @ $F000 AND + DUP 1 = IF DROP $6201 THEN SWAP ! ;   \ РїСЂРµС…РѕРґ +0 ($0001 = РјР°С€РёРЅРµРЅ РєРѕРґ) -> DUP DROP
-: THEN` CLOSE DUP @ 1 AND IF H OVER - 2 - ?FAR `PATCH EXIT THEN HERE   \ РєР»РµС‚РєР° 0 = CALL`: РїРёС€Рµ СЃРµ РЅР° РјР°СЂРєРµСЂР° (H), СЃС‚РѕР№РЅРѕСЃС‚С‚Р° Рµ С†РµР»РµРІРёСЏС‚ Р°РґСЂРµСЃ
+: ?FAR ( off -- off ) DUP 2048 + 4096 U< ABORT?Z ;   \ преходът е 12 бита: -2048..2046
+: `PATCH $0FFE AND 1+ OVER @ $F000 AND + DUP 1 = IF DROP $6201 THEN SWAP ! ;   \ преход +0 ($0001 = машинен код) -> DUP DROP
+: THEN` CLOSE DUP @ 1 AND IF H OVER - 2 - ?FAR `PATCH EXIT THEN HERE   \ клетка 0 = CALL`: пише се на маркера (H), стойността е целевият адрес
 : SWAP! SWAP ! ;
 : <BR CLOSE SWAP H 2 + - ?FAR $0FFE AND OR 1 OR , ;
 : IF` CLOSE H $4001 , ;
-: -IF` 14 OP, CLOSE H $8001 , ;   \ 1+ IF- : Р±Р»РѕРєСЉС‚ Рµ РїСЂРё x < 0, x РѕСЃС‚Р°РІР° РЅР° СЃС‚РµРєР°
-: CALL` CLOSE H 0 , ;               \ CALL` .. THEN` = РёР·РІРёРєРІР°РЅРµ РЅР°РїСЂРµРґ (THEN` Р·Р°РїРёСЃРІР° HERE РЅР° РјР°СЂРєРµСЂР°)
+: -IF` 14 OP, CLOSE H $8001 , ;   \ 1+ IF- : блокът е при x < 0, x остава на стека
+: CALL` CLOSE H 0 , ;               \ CALL` .. THEN` = извикване напред (THEN` записва HERE на маркера)
 : ELSE` CLOSE H $0001 , SWAP THEN` ;
 : BEGIN` CLOSE H ;
-: FOR-` CLOSE H $0001 , H SWAP ;  \ N FOR- .. NEXT- = С‚РѕС‡РЅРѕ N РїСЉС‚Рё, Р±СЂРѕСЏС‡СЉС‚ Рµ РЅР° D-СЃС‚РµРєР° (IF-)
+: FOR-` CLOSE H $0001 , H SWAP ;  \ N FOR- .. NEXT- = точно N пъти, броячът е на D-стека (IF-)
 : UNTIL` $4000 <BR ;
 : NEXT-` THEN` $8000 <BR ;
 : AGAIN` $0000 <BR ;
-\ CASE` .. n OF` .. ENDOF` .. CASE;`   (CASE; = ENDCASE, РёРјРµРЅР°С‚Р° СЃР° РґРѕ 7 Р·РЅР°РєР°)
-\   OF`: OVER XOR, РїСЂРё СЂР°РІРµРЅСЃС‚РІРѕ IF РїСЂРµСЃРєР°С‡Р° СЃРєРѕРєР° РєСЉРј СЃР»РµРґРІР°С‰РѕС‚Рѕ OF Рё DROP-РІР° СЃРµР»РµРєС‚РѕСЂР°
+\ CASE` .. n OF` .. ENDOF` .. CASE;`   (CASE; = ENDCASE, имената са до 7 знака)
+\   OF`: OVER XOR, при равенство IF прескача скока към следващото OF и DROP-ва селектора
 : CASE` 0 ;
 : OF` ['] OVER 2 + INLINE, 5 OP, CLOSE $4003 , H $0001 , 2 OP, ;
 : ENDOF` ELSE` ;
@@ -259,7 +259,7 @@ MTD: (<=.<? @R+ @R+
 : REPEAT` $0000 <BR THEN` ;
 : DO` ['] (DO) 2 + INLINE, CLOSE H ;
 : LOOP` ['] (LOOP) CALL, $4000 <BR ;
-: ,STR >R H 0 C,   \ РёРЅС‚РµСЂРІР°Р»СЉС‚ СЃР»РµРґ РёРјРµС‚Рѕ РІРµС‡Рµ Рµ РїРѕРіСЉР»РЅР°С‚ РѕС‚ WORD
+: ,STR >R H 0 C,   \ интервалът след името вече е погълнат от WORD
    BEGIN MORE IF CH R@ = 0= ELSE 0 THEN WHILE CH C, +IN REPEAT
    +IN H OVER - 1- SWAP C! ALIGN R> DROP ;
 : ."` ['] (.") CALL, 34 ,STR ;
@@ -273,90 +273,90 @@ MTD: (<=.<? @R+ @R+
 
 
 \ ---------- headers ----------
-\ Р·Р°РїРёСЃ [SSSSS LLL][РёРјРµ][SSSSS Р±Р°Р№С‚Р° СЃР»РµРґ РёРјРµС‚Рѕ]: SSSSS = 2 (xt) РїРѕ РїРѕРґСЂР°Р·Р±РёСЂР°РЅРµ, 3 = РјРµС‚РѕРґ (xt + MTD)
-: :`                                  \ :` = ":" РїСЂРё РєРѕРјРїРёР»Р°С†РёСЏ: РЅРѕРІ РІС…РѕРґ РІ СЃСЉС‰Р°С‚Р° РґСѓРјР° (РїСЂРѕРїР°РґР°РЅРµ), Р±РµР· ";"
-: =H CLOSE ALIGN HERE               \ Р·Р°РіР»Р°РІРёРµ СЃ xt = HERE (РєР°РєС‚Рѕ =H РІСЉРІ VM65)
-: =: ( xt -- )  TOKEN? DROP           \ РґСѓРјР° СЃ РёРјРµ РѕС‚ РІС…РѕРґР° Рё Р°РґСЂРµСЃ xt, SSSSS = 2
-: (=:) ( xt -- ) RHOOK `FIXTIP         \ РёРјРµС‚Рѕ РІРµС‡Рµ Рµ РІ TBUF; РЅР°РєСЂР°СЏ `FIXTIP
-   >DICT TBUF                         \ xt -> СЂРµС‡РЅРёРєР°, РїРѕСЃР»Рµ [LLL][РёРјРµ]
-: L">T ( lstr -- ) DUPC@ 1+           \ РЅРёР· СЃ Р±СЂРѕСЏС‡ -> СЂРµС‡РЅРёРєР°
-: S>T ( src len -- ) XT             \ Р±Р°Р№С‚РѕРІРµС‚Рµ -> СЂРµС‡РЅРёРєР° (PUSHMEM)
-: >MEM ( s l d -- d' ) SWAP CMOVE> ;   \ PUSHMEM: РєРѕРїРёСЂР° РїРѕРґ d, РІСЂСЉС‰Р° d-l
-: >DICT XT                          \ ( w -- )  w -> СЂРµС‡РЅРёРєР°
+\ запис [SSSSS LLL][име][SSSSS байта след името]: SSSSS = 2 (xt) по подразбиране, 3 = метод (xt + MTD)
+: :`                                  \ :` = ":" при компилация: нов вход в същата дума (пропадане), без ";"
+: =H CLOSE ALIGN HERE               \ заглавие с xt = HERE (както =H във VM65)
+: =: ( xt -- )  TOKEN? DROP           \ дума с име от входа и адрес xt, SSSSS = 2
+: (=:) ( xt -- ) RHOOK `FIXTIP         \ името вече е в TBUF; накрая `FIXTIP
+   >DICT TBUF                         \ xt -> речника, после [LLL][име]
+: L">T ( lstr -- ) DUPC@ 1+           \ низ с брояч -> речника
+: S>T ( src len -- ) XT             \ байтовете -> речника (PUSHMEM)
+: >MEM ( s l d -- d' ) SWAP CMOVE> ;   \ PUSHMEM: копира под d, връща d-l
+: >DICT XT                          \ ( w -- )  w -> речника
 : !- ( w a -- a-2 ) >R !R- R> ;
 : `FIXTIP 16 T +C! ;              \ [LLL] -> [SSSSS=2 | LLL]
 : DOCON R> @ ;
-: SAVEH CLOSE H TO SAVEDP T TO SAVELAT ;   \ Р·Р° ERROR
+: SAVEH CLOSE H TO SAVEDP T TO SAVELAT ;   \ за ERROR
 : : SAVEH =H >, ;
-: =M ( n xt -- ) TOKEN? DROP SWAP             \ Р·Р°РїРёСЃ [3|L][РёРјРµ][xt][n]; РёРјРµС‚Рѕ РїСЉСЂРІРѕ (РїСЂР°Р·РЅРѕ -> РіСЂРµС€РєР° Р±РµР· СЃР»РµРґРё)
-   T 1- DUP TO T C!  (=:)  8 T +C! ;   \ Р±Р°Р№С‚ n, РїРѕСЃР»Рµ [2|L][РёРјРµ][xt] Рё SSSSS 2 -> 3
+: =M ( n xt -- ) TOKEN? DROP SWAP             \ запис [3|L][име][xt][n]; името първо (празно -> грешка без следи)
+   T 1- DUP TO T C!  (=:)  8 T +C! ;   \ байт n, после [2|L][име][xt] и SSSSS 2 -> 3
 : MTDN ( n -- ) SAVEH ALIGN HERE =M >, ;
-: MTD@ ( -- n ) FE DUP C@ 7 AND + 3 + C@ ;   \ Р±Р°Р№С‚СЉС‚ MTD РЅР° С‚РѕРєСѓ-С‰Рѕ РЅР°РјРµСЂРµРЅР°С‚Р° РґСѓРјР°
-: MTD> ( -- xt ) SAVEH ALIGN HERE >, ;   \ Р±РµР·РёРјРµРЅРµРЅ РјРµС‚РѕРґ: xt РЅР° СЃС‚РµРєР°, РєРѕРјРїРёР»РёСЂР° РґРѕ ; РёР»Рё ,<
-' : =: MTD:                     \ РјРµС‚РѕРґ 0 = РѕР±РёРєРЅРѕРІРµРЅР° РґСѓРјР° Р±РµР· С‚РёРї (РєР°РєС‚Рѕ Р±РµР·РёРјРµРЅРЅРёСЏ MTD>)
-: MTD1: 1 MTDN ;  : MTD2: 2 MTDN ;   \ РјРµС‚РѕРґРёС‚Рµ Р·Р° TO / AT: С‚РёРї 3 + Р±Р°Р№С‚ MTD, СЂР°Р±РѕС‚СЏС‚ РєР°С‚Рѕ ":"
+: MTD@ ( -- n ) FE DUP C@ 7 AND + 3 + C@ ;   \ байтът MTD на току-що намерената дума
+: MTD> ( -- xt ) SAVEH ALIGN HERE >, ;   \ безименен метод: xt на стека, компилира до ; или ,<
+' : =: MTD:                     \ метод 0 = обикновена дума без тип (както безименния MTD>)
+: MTD1: 1 MTDN ;  : MTD2: 2 MTDN ;   \ методите за TO / AT: тип 3 + байт MTD, работят като ":"
 : ;` 12 OP, ,<` ;
-: CREATE SAVEH =H ['] DOVAR CALL, ;   \ SAVEH: H Рё T СЃРµ РїР°Р·СЏС‚ РїСЂРµРґРё РЅРѕРІРѕС‚Рѕ РёРјРµ
-\ DOES> (Р·Р°С…Р°СЂ): : РРњР• CREATE РёРЅРёС† DOES> РјРµС‚РѕРґ ;  ->  РѕР±РµРєС‚СЉС‚ Рµ [xt: РёР·РІРёРєР°Р№ РјРµС‚РѕРґР°][РґР°РЅРЅРё], РєР°РєС‚Рѕ РѕС‚ 1 CREATOR
-\   РјРµС‚РѕРґСЉС‚ РЅР°РјРёСЂР° РґР°РЅРЅРёС‚Рµ РЅР° РІСЉСЂС…Р° РЅР° R-СЃС‚РµРєР° (РєР°РєС‚Рѕ TOGET / DOVAR): R> @  РёР»Рё  @R+ RDROP
-MTD: (DOES>) R> T >XT HOFS - ! ;   \ РєР»РµС‚РєР°С‚Р° [РёР·РІРёРєР°Р№ DOVAR] РЅР° РїРѕСЃР»РµРґРЅР°С‚Р° РґСѓРјР° := РєРѕРґСЉС‚ СЃР»РµРґ (DOES>); РёР·Р»РёР·Р° РѕС‚ РґРµС„РёРЅРёСЂР°С‰Р°С‚Р°
+: CREATE SAVEH =H ['] DOVAR CALL, ;   \ SAVEH: H и T се пазят преди новото име
+\ DOES> (захар): : ИМЕ CREATE иниц DOES> метод ;  ->  обектът е [xt: извикай метода][данни], както от 1 CREATOR
+\   методът намира данните на върха на R-стека (както TOGET / DOVAR): R> @  или  @R+ RDROP
+MTD: (DOES>) R> T >XT HOFS - ! ;   \ клетката [извикай DOVAR] на последната дума := кодът след (DOES>); излиза от дефиниращата
 : DOES>` ['] (DOES>) CALL, ;
 : ' TOKEN? FIND ABORT?Z ;
 : [']` ' LIT, ;
 : CELLS 2* ;
-\ РјР°СЃРёРІРё (РєР°РєС‚Рѕ VM65): РґСѓРјР°С‚Р° СЃ (WARY Рµ СЃР°РјРёСЏС‚ РјР°СЃРёРІ - РґР°РЅРЅРёС‚Рµ СЃР° РєР»РµС‚РєРёС‚Рµ СЃР»РµРґ РёР·РІРёРєРІР°РЅРµС‚Рѕ
-MTD: (LARY DUP +                 \ ( i -- a )  4-Р±Р°Р№С‚РѕРІРё РµР»РµРјРµРЅС‚Рё
-MTD: (WARY DUP +                 \ ( i -- a )  РєР»РµС‚РєРё
-MTD: (BARY R> + ;                \ ( i -- a )  Р±Р°Р№С‚РѕРІРµ; R> = РЅР°С‡Р°Р»РѕС‚Рѕ РЅР° РґР°РЅРЅРёС‚Рµ, РІСЂСЉС‰Р°РЅРµС‚Рѕ Рµ РєСЉРј РёР·РІРёРєРІР°С‰РёСЏ РґСѓРјР°С‚Р°
-: @EXEC @ >R ;                \ ( a -- )  РёР·РїСЉР»РЅСЏРІР° Р°РґСЂРµСЃР° РѕС‚ РєР»РµС‚РєР° a
+\ масиви (както VM65): думата с (WARY е самият масив - данните са клетките след извикването
+MTD: (LARY DUP +                 \ ( i -- a )  4-байтови елементи
+MTD: (WARY DUP +                 \ ( i -- a )  клетки
+MTD: (BARY R> + ;                \ ( i -- a )  байтове; R> = началото на данните, връщането е към извикващия думата
+: @EXEC @ >R ;                \ ( a -- )  изпълнява адреса от клетка a
 
 
 \ ---------- number parsing ----------
-\ NUMBER ( a n -- u rest )  rest = 0 -> СѓСЃРїРµС…, РёРЅР°С‡Рµ РєРѕР»РєРѕ Р·РЅР°РєР° РѕСЃС‚Р°РІР°С‚ РѕС‚ РїСЉСЂРІРёСЏ РіСЂРµС€РµРЅ
-\   РѕСЃРЅРѕРІР° BASE (РєР°РєС‚Рѕ GETNUM РІСЉРІ VM65); "-" СЃР°РјРѕ РІ РЅР°С‡Р°Р»РѕС‚Рѕ
-\   "#" -> BASE! РЅР°С‚СЂСѓРїР°РЅРѕС‚Рѕ (0# = 256, 2# = 2, 16# = 16), РЅР°С‚СЂСѓРїР°РЅРѕС‚Рѕ = 0; Рё РїРѕ СЃСЂРµРґР°С‚Р°
-\   "$" -> HEX; РѕСЃРЅРѕРІР° >= 256 -> РІСЃРµРєРё Р·РЅР°Рє Рµ С†РёС„СЂР° = РєРѕРґСЉС‚ РјСѓ (#A = 65, #AB = $4142)
-\   (A) (BASE): A Рё BASE СЃРµ РІСЂСЉС‰Р°С‚ СЃР»РµРґ NUMBER, С‚.Рµ. "#" / "$" СЃРјРµРЅСЏС‚ РѕСЃРЅРѕРІР°С‚Р° СЃР°РјРѕ Р·Р° С‚РѕРІР° С‡РёСЃР»Рѕ
-\   РїРѕРЅРµ 1 С†РёС„СЂР°: "#" / "$" РЅРµ РјРѕР¶Рµ РґР° Рµ РїРѕСЃР»РµРґРµРЅ; Р±РµР· РїСЂРѕРІРµСЂРєР° Р·Р° РїСЂРµРїСЉР»РІР°РЅРµ
-\   СЂРµРіРёСЃС‚СЉСЂСЉС‚ A Рµ СѓРєР°Р·Р°С‚РµР»СЏС‚ РєСЉРј Р·РЅР°РєР° (C@A+), РѕСЃРЅРѕРІР°С‚Р° Рµ BASE; РЅРёР·СЉС‚ СЃРµ РѕР±С…РѕР¶РґР° СЃ TIMES|
-: `DIGT (BARY   \ РЅРѕРјРµСЂР°С‚Р° РЅР° Р·РЅР°С†РёС‚Рµ $30..$7A (CP1251): 0..9 A..Z a..z = 1..62, РґСЂСѓРіРёС‚Рµ 0
+\ NUMBER ( a n -- u rest )  rest = 0 -> успех, иначе колко знака остават от първия грешен
+\   основа BASE (както GETNUM във VM65); "-" само в началото
+\   "#" -> BASE! натрупаното (0# = 256, 2# = 2, 16# = 16), натрупаното = 0; и по средата
+\   "$" -> HEX; основа >= 256 -> всеки знак е цифра = кодът му (#A = 65, #AB = $4142)
+\   (A) (BASE): A и BASE се връщат след NUMBER, т.е. "#" / "$" сменят основата само за това число
+\   поне 1 цифра: "#" / "$" не може да е последен; без проверка за препълване
+\   регистърът A е указателят към знака (C@A+), основата е BASE; низът се обхожда с TIMES|
+: `DIGT (BARY   \ номерата на знаците $30..$7A (CP1251): 0..9 A..Z a..z = 1..62, другите 0
    1 2 3 4 5 6 7 8 9 10 0 0 0 0 0 0 0 11 12 13 14 15 16 17 18
    19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 0 0 0 0 0 0 37
    38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 ;
-: >DIG ( ch -- d | -1 )                 \ 0..9 A..Z a..z Рђ..СЏ = 0..125
+: >DIG ( ch -- d | -1 )                 \ 0..9 A..Z a..z А..я = 0..125
    DUP $C0 U< IF (D<=.<? $30 $7B IF $30 - `DIGT C@ 1- EXIT THEN DROP -1 EXIT THEN
-   130 - ;                              \ Рђ..СЏ ($C0..$FF) = 62..125
-: `FAIL ( acc -- acc rest )  \ R: .. r(`U#) cont Р±СЂРѕСЏС‡ retT r(`DIG) r(`FAIL) -> РёР·Р»РёР·Р° РѕС‚ `U#
+   130 - ;                              \ А..я ($C0..$FF) = 62..125
+: `FAIL ( acc -- acc rest )  \ R: .. r(`U#) cont брояч retT r(`DIG) r(`FAIL) -> излиза от `U#
    RDROP RDROP RDROP R> 1+ RDROP RDROP ;
 : `DIG ( acc ch -- acc' )
-   BASE $FF00 AND IF                                \ РѕСЃРЅРѕРІР° >= 256: С†РёС„СЂР°С‚Р° = РєРѕРґСЉС‚
-: `B*+ ( acc d -- acc*BASE+d ) SWAP B* + EXIT THEN  \ РїРѕРјРѕС‰РЅР°: РІС…РѕРґ РІ `DIG
-   DUP >DIG DUP BASE U< IF NIP RECURSE EXIT THEN DROP   \ RECURSE = `B*+ (РїРѕСЃР»РµРґРЅРѕС‚Рѕ РёРјРµ Рµ СЃРєСЂРёС‚Рѕ)
-   DUP 35 = IF DROP BASE! 0 EXIT THEN                \ "#": РѕСЃРЅРѕРІР° = РЅР°С‚СЂСѓРїР°РЅРѕС‚Рѕ
+   BASE $FF00 AND IF                                \ основа >= 256: цифрата = кодът
+: `B*+ ( acc d -- acc*BASE+d ) SWAP B* + EXIT THEN  \ помощна: вход в `DIG
+   DUP >DIG DUP BASE U< IF NIP RECURSE EXIT THEN DROP   \ RECURSE = `B*+ (последното име е скрито)
+   DUP 35 = IF DROP BASE! 0 EXIT THEN                \ "#": основа = натрупаното
    36 = IF DROP HEX 0 EXIT THEN `FAIL ;              \ "$"
 : `NUM ( acc n -- acc' ) TIMES| C@A+ `DIG ;
 : `U# ( a n -- u rest ) DUP 0= IF 1+ EXIT THEN
    SWAP A! 0 SWAP `NUM
-   DUP IF 0 EXIT THEN                   \ РЅР°С‚СЂСѓРїР°РЅРѕ <> 0 -> РїРѕСЃР»РµРґРЅРёСЏС‚ Р·РЅР°Рє Рµ С†РёС„СЂР°
-   A@ 1- C@ DUP 35 = SWAP 36 = OR NEGATE ;  \ 0 Рё РїРѕСЃР»РµРґРµРЅ "#" / "$" -> РіСЂРµС€РєР°
+   DUP IF 0 EXIT THEN                   \ натрупано <> 0 -> последният знак е цифра
+   A@ 1- C@ DUP 35 = SWAP 36 = OR NEGATE ;  \ 0 и последен "#" / "$" -> грешка
 : NUMBER ( a n -- u rest ) (A) (BASE) DUP IF OVER C@ 45 = IF 1- SWAP 1+ SWAP `U# SWAP NEGATE SWAP EXIT THEN THEN `U# ;
 
 \ ---------- interpreter ----------
-: `NUMI TOKN NUMBER ABORT? ;            \ С‡РёСЃР»Рѕ РїСЂРё РёРЅС‚РµСЂРїСЂРµС‚РёСЂР°РЅРµ
-: `NUMC TOKN NUMBER ABORT? LIT, ;    \ С‡РёСЃР»Рѕ РїСЂРё РєРѕРјРїРёР»РёСЂР°РЅРµ
-: `OPER (WARY `NUMI EXECUTE `NUMC CALL, ;   \ ( r -- a )  0 С‡РёСЃР»Рѕ / 1 РёР·РїСЉР»РЅРё / 2 Р»РёС‚РµСЂР°Р» / 3 РєРѕРјРїРёР»РёСЂР°Р№
-: `IREST R> TO LTIB R> TO ETIB ;   \ РІР»РёР·Р° СЃРµ СЃР°РјРѕ С‡СЂРµР· РєСѓРєР°С‚Р° РѕС‚ EVAL (R: .. ETIB LTIB)
-: EVAL ( a n -- ) ETIB >R LTIB >R ['] `IREST >R >TIB   \ РІС…РѕРґСЉС‚ РЅР° R-СЃС‚РµРєР° (РІРјРµСЃС‚Рѕ EVSTK); ";" РЅР° (EVAL) СЃРµ РІСЂСЉС‰Р° РІ `IREST
+: `NUMI TOKN NUMBER ABORT? ;            \ число при интерпретиране
+: `NUMC TOKN NUMBER ABORT? LIT, ;    \ число при компилиране
+: `OPER (WARY `NUMI EXECUTE `NUMC CALL, ;   \ ( r -- a )  0 число / 1 изпълни / 2 литерал / 3 компилирай
+: `IREST R> TO LTIB R> TO ETIB ;   \ влиза се само чрез куката от EVAL (R: .. ETIB LTIB)
+: EVAL ( a n -- ) ETIB >R LTIB >R ['] `IREST >R >TIB   \ входът на R-стека (вместо EVSTK); ";" на (EVAL) се връща в `IREST
 : (EVAL) BEGIN TOKEN WHILE FOUND `OPER @EXEC REPEAT DROP ;
 
 \ ---------- macros ----------
-MTD: DONIB R> INLINE, ;   \ РІС…РѕРґСЉС‚ "РёРјРµ`" РЅР° РјР°РєСЂРѕСЃР°; РѕР±РёРєРЅРѕРІРµРЅРёСЏС‚ РІС…РѕРґ СЃРѕС‡Рё РЅР°РїСЂР°РІРѕ С‚СЏР»РѕС‚Рѕ
+MTD: DONIB R> INLINE, ;   \ входът "име`" на макроса; обикновеният вход сочи направо тялото
 MTD: DOTXT R> COUNT EVAL ;
-: N: SAVEH =H ['] DONIB CALL, >, ;   \ N: РРњР•` С‚СЏР»Рѕ ;  (РёРјРµС‚Рѕ Рµ РєР°РєС‚Рѕ Рµ РЅР°РїРёСЃР°РЅРѕ); РІС‚РѕСЂРѕ РёРјРµ: ' РРњР•` 2 + =: РРњР•
-: M: =H ['] DOTXT CALL, 59 ,STR ;        \ M: РРњР•` С‚РµРєСЃС‚ ;  (РёРјРµС‚Рѕ Рµ РєР°РєС‚Рѕ Рµ РЅР°РїРёСЃР°РЅРѕ)
-M: TWICE` CALL THEN ;                 \ РѕСЃС‚Р°С‚СЉРєСЉС‚ РЅР° РґСѓРјР°С‚Р° СЃРµ РёР·РїСЉР»РЅСЏРІР° РґРІР° РїСЉС‚Рё (CMD_BIBL)
-: (OP ( -- ) MTD@ DUP 16 < IF OP, EXIT THEN 16 - ESC, ;   \ 0-15 РѕСЃРЅРѕРІРЅРё, 16-31 СЂР°Р·С€РёСЂРµРЅРё
-: OPCODE ( n -- ) ['] (OP =M ;   \ n OPCODE РРњР•` : РѕРїРєРѕРґ-РґСѓРјР°, РЅРѕРјРµСЂСЉС‚ Рµ РІ Р±Р°Р№С‚Р° MTD
+: N: SAVEH =H ['] DONIB CALL, >, ;   \ N: ИМЕ` тяло ;  (името е както е написано); второ име: ' ИМЕ` 2 + =: ИМЕ
+: M: =H ['] DOTXT CALL, 59 ,STR ;        \ M: ИМЕ` текст ;  (името е както е написано)
+M: TWICE` CALL THEN ;                 \ остатъкът на думата се изпълнява два пъти (CMD_BIBL)
+: (OP ( -- ) MTD@ DUP 16 < IF OP, EXIT THEN 16 - ESC, ;   \ 0-15 основни, 16-31 разширени
+: OPCODE ( n -- ) ['] (OP =M ;   \ n OPCODE ИМЕ` : опкод-дума, номерът е в байта MTD
 0 OPCODE (>`
 1 OPCODE +2/`
 2 OPCODE DROP`
@@ -394,38 +394,38 @@ M: TWICE` CALL THEN ;                 \ РѕСЃС‚Р°С‚СЉРєСЉС‚ РЅР° РґСѓРјР°С‚Р° СЃР
 : NOOP ;
 ' NOOP VECTOR XLT
 : `STORE ! ;
-\ CREATOR (Р–3: MAKER / NM: РѕС‚ TCOMP2) СЃ CREATE / DOES>:
-\   xt0 .. xtk-1 k CREATOR РРњР• РРќРР¦   ( xt0 = РѕСЃРЅРѕРІРЅРёСЏС‚ РјРµС‚РѕРґ, xt1 = TO, xt2 = AT )
-\   РРњР•: [xt: DOES-РєРѕРґР°][k][xtk-1 .. xt0][РРќРР¦]   РРќРР¦ Рµ Р·Р°РґСЉР»Р¶РёС‚РµР»РµРЅ
-\   x РРњР• N  ->  [РјРµС‚РѕРґРёС‚Рµ: AT TO][xt N: РѕСЃРЅРѕРІРЅРёСЏС‚][РґР°РЅРЅРё: РРќРР¦]
-0 VAR TARGET 32 ALLOT                 \ РєР»СЋС‡ Р·Р° С‚СЉСЂСЃРµРЅРµ (xt)
-: ?XT ( xt -- h 1 | xt 0 ) T 2 (FIND) ;   \ РєР»СЋС‡СЉС‚ Рµ СЃР°РјРѕС‚Рѕ xt; A = Р°РґСЂРµСЃСЉС‚ РЅР° xt-С‚Рѕ
-: MTD? ( xt n -- f ) SWAP T $83 (FIND) NIP ;   \ С‚РёРї 3 Рё [xt][MTD = n] СЃР»РµРґ РёРјРµС‚Рѕ
-: ,' ' , ;                            \ РЅР°РјРёСЂР° РґСѓРјР°С‚Р° РѕС‚ РІС…РѕРґР° Рё РєРѕРјРїРёР»РёСЂР° xt-С‚Рѕ Сќ
+\ CREATOR (Ж3: MAKER / NM: от TCOMP2) с CREATE / DOES>:
+\   xt0 .. xtk-1 k CREATOR ИМЕ ИНИЦ   ( xt0 = основният метод, xt1 = TO, xt2 = AT )
+\   ИМЕ: [xt: DOES-кода][k][xtk-1 .. xt0][ИНИЦ]   ИНИЦ е задължителен
+\   x ИМЕ N  ->  [методите: AT TO][xt N: основният][данни: ИНИЦ]
+0 VAR TARGET 32 ALLOT                 \ ключ за търсене (xt)
+: ?XT ( xt -- h 1 | xt 0 ) T 2 (FIND) ;   \ ключът е самото xt; A = адресът на xt-то
+: MTD? ( xt n -- f ) SWAP T $83 (FIND) NIP ;   \ тип 3 и [xt][MTD = n] след името
+: ,' ' , ;                            \ намира думата от входа и компилира xt-то й
 : CREATOR ( xt0 .. xtk-1 k -- ) CREATE DUP ,
-   FOR- DUP IF 2DUP MTD? DUP 0= IF UNDO THEN ABORT?Z THEN SWAP , NEXT- DROP   \ TO = MTD1:, AT = MTD2: (РїСЂРѕРІРµСЂРєР°)
-   ,'                                 \ РёРЅРёС†РёР°Р»РёР·Р°С‚РѕСЂСЉС‚
-   DOES> ALIGN @R+ FOR- @R+ , NEXT- DROP HERE 2- =: @R+ XR DROP ;   \ РРќРР¦ СЃРµ РёР·РїСЉР»РЅСЏРІР° РєР°С‚Рѕ РєСЂР°Р№ РЅР° РґСѓРјР°С‚Р°
+   FOR- DUP IF 2DUP MTD? DUP 0= IF UNDO THEN ABORT?Z THEN SWAP , NEXT- DROP   \ TO = MTD1:, AT = MTD2: (проверка)
+   ,'                                 \ инициализаторът
+   DOES> ALIGN @R+ FOR- @R+ , NEXT- DROP HERE 2- =: @R+ XR DROP ;   \ ИНИЦ се изпълнява като край на думата
 ' TOGET 1 CREATOR CONST ,                 \ x CONST N
-' DOVAR 1 CREATOR VAR ,                   \ x VAR N   (N = Р°РґСЂРµСЃСЉС‚ РЅР° x)
+' DOVAR 1 CREATOR VAR ,                   \ x VAR N   (N = адресът на x)
 ' TOGETX 1 CREATOR DEFER ,                \ xt DEFER N
 ' TOGET ' TOSET 2 CREATOR VALUE ,
 ' TOGETX ' TOSET 2 CREATOR VECTOR ,
-' TOGETX ' SETPOINT 2 CREATOR POINT ,     \ xt POINT N ; TO N = Р°РґСЂРµСЃСЉС‚ СЃР»РµРґ TO N
+' TOGETX ' SETPOINT 2 CREATOR POINT ,     \ xt POINT N ; TO N = адресът след TO N
 ' TOGET ' TOSET ' ATADR 3 CREATOR QUAN ,
 ' TOGETX ' TOSET ' ATADR 3 CREATOR VQUAN ,
-MTD> @R+ RDROP                       \ РјРµС‚РѕРґСЉС‚ РЅР° BASED: С‡РёСЃР»РѕС‚Рѕ СЃР»РµРґ РёР·РІРёРєРІР°РЅРµС‚Рѕ, РїР°РґР° РІ BASE!
-: BASE! ( n -- ) 1- 1- 255 AND 1+ 1+ ,<   \ 0 -> 256; Р±РµР· RET: РїР°РґР° РІ РјРµС‚РѕРґР° TO РЅР° BASE
+MTD> @R+ RDROP                       \ методът на BASED: числото след извикването, пада в BASE!
+: BASE! ( n -- ) 1- 1- 255 AND 1+ 1+ ,<   \ 0 -> 256; без RET: пада в метода TO на BASE
 10 VALUE BASE
 1 CREATOR BASED ,
 16 BASED HEX   10 BASED DECIMAL
-MTD: (BASE) BASE XR >R EX R> TO BASE ;   \ РїР°Р·Рё BASE, РёР·РїСЉР»РЅСЏРІР° РѕСЃС‚Р°С‚СЉРєР° РЅР° РёР·РІРёРєРІР°С‰РёСЏ, РІСЂСЉС‰Р° BASE (РєР°РєС‚Рѕ (A))
-\ РјР°СЃРёРІРё (РєР°РєС‚Рѕ TCOMP2 / 4TH.SCR): ' (WARY 1 CREATOR WARRAY ARY,   10 WARRAY W   3 W -> Р°РґСЂРµСЃР° РЅР° W[3]
+MTD: (BASE) BASE XR >R EX R> TO BASE ;   \ пази BASE, изпълнява остатъка на извикващия, връща BASE (както (A))
+\ масиви (както TCOMP2 / 4TH.SCR): ' (WARY 1 CREATOR WARRAY ARY,   10 WARRAY W   3 W -> адреса на W[3]
 : ERASE ( a n -- ) 0
-: FILL ( a n b -- ) -ROT ?DUP IF >R TUCK C! DUP 1+ R> 1- CMOVE DROP EXIT THEN 2DROP ;   \ CMOVE РЅР°РіРѕСЂРµ СЂР°Р·РјРЅРѕР¶Р°РІР° Р±Р°Р№С‚Р°
-: CLARY ( n -- ) H OVER ERASE ALLOT ;            \ n РЅСѓР»РµРІРё Р±Р°Р№С‚Р°
-: ARY, ( n -- ) H 2 - EXECUTE H - CLARY ;     \ СЂР°Р·РјРµСЂСЉС‚ = Р°РґСЂРµСЃСЉС‚ РЅР° РµР»РµРјРµРЅС‚ n РјРёРЅСѓСЃ РЅР°С‡Р°Р»РѕС‚Рѕ
-: MT ( k -- a|0 )               \ Р°РґСЂРµСЃСЉС‚ РЅР° k-С‚РёСЏ РґРѕРїСЉР»РЅРёС‚РµР»РµРЅ РјРµС‚РѕРґ = xt-2k, Р±РµР· РїСЂРѕРІРµСЂРєР° (РєР°РєС‚Рѕ @ Рё !)
+: FILL ( a n b -- ) -ROT ?DUP IF >R TUCK C! DUP 1+ R> 1- CMOVE DROP EXIT THEN 2DROP ;   \ CMOVE нагоре размножава байта
+: CLARY ( n -- ) H OVER ERASE ALLOT ;            \ n нулеви байта
+: ARY, ( n -- ) H 2 - EXECUTE H - CLARY ;     \ размерът = адресът на елемент n минус началото
+: MT ( k -- a|0 )               \ адресът на k-тия допълнителен метод = xt-2k, без проверка (както @ и !)
    TOKEN? FIND ABORT?Z SWAP 2* - ;
 : TO 1 MT ?DUP IF EXECUTE THEN ;
 : AT 2 MT ?DUP IF EXECUTE THEN ;
@@ -434,32 +434,32 @@ MTD: (BASE) BASE XR >R EX R> TO BASE ;   \ РїР°Р·Рё BASE, РёР·РїСЉР»РЅСЏРІР° РѕС
 : IS ' 2 + ! ;
 : IS` ' 2 + LIT, ['] `STORE CALL, ;
 
-\ ---------- files (BIOS: $F008 = РѕС‚РІР°СЂСЏРЅРµ РЅР° С„Р°Р№Р», $F00C = СЂРµРґ РѕС‚ С„Р°Р№Р»Р° РІ $200, РєР°РєС‚Рѕ BINCLUDE / BACCEPT РІСЉРІ VM65) ----------
-: FOPEN ( name -- f ) $F008 BIOS 0= ;                    \ 0 = Р·Р°С‚РІР°СЂСЏ РІСЃРёС‡РєРё С„Р°Р№Р»РѕРІРµ
-: FACCEPT ( a n -- a len|-1 ) $F00C BIOS ;          \ СЂРµРґСЉС‚ Рµ РІ $200; СѓРїСЂР°РІР»СЏРІР°С‰РёС‚Рµ Р·РЅР°С†Рё -> РёРЅС‚РµСЂРІР°Р»; -1 = РєСЂР°Р№
-: FCREATE ( name -- f ) $F014 BIOS 0= ;                \ С„Р°Р№Р» Р·Р° Р·Р°РїРёСЃ (0 = Р·Р°С‚РІР°СЂСЏ РіРѕ)
-: FWRITE ( a n -- ) TARGET 2 + ! TARGET ! TARGET $F018 BIOS DROP ;   \ BIOS: A:Y -> Р±Р»РѕРє [Р°РґСЂРµСЃ][РґСЉР»Р¶РёРЅР°]
-: SAVE ( a n -- ) BL 80 PARS< FCREATE 0= (R. ," no file"   \ SAVE РРњР•: a n -> С„Р°Р№Р»
+\ ---------- files (BIOS: $F008 = отваряне на файл, $F00C = ред от файла в $200, както BINCLUDE / BACCEPT във VM65) ----------
+: FOPEN ( name -- f ) $F008 BIOS 0= ;                    \ 0 = затваря всички файлове
+: FACCEPT ( a n -- a len|-1 ) $F00C BIOS ;          \ редът е в $200; управляващите знаци -> интервал; -1 = край
+: FCREATE ( name -- f ) $F014 BIOS 0= ;                \ файл за запис (0 = затваря го)
+: FWRITE ( a n -- ) TARGET 2 + ! TARGET ! TARGET $F018 BIOS DROP ;   \ BIOS: A:Y -> блок [адрес][дължина]
+: SAVE ( a n -- ) BL 80 PARS< FCREATE 0= (R. ," no file"   \ SAVE ИМЕ: a n -> файл
    FWRITE 0 FCREATE DROP ;
-: LOADV BL 80 PARS<                   \ LOADV РРњР•: РґРІРѕРёС‡РµРЅ СЂРµС‡РЅРёРє [n][Р·Р°РїРёСЃРё] РѕС‚ С„Р°Р№Р»Р° -> РїРѕРґ T
+: LOADV BL 80 PARS<                   \ LOADV ИМЕ: двоичен речник [n][записи] от файла -> под T
 : INCLV ( name -- ) FOPEN 0= (R. ," no file"
-   H $F010 BIOS DROP H 2 + H @ S>T ;   \ Р±Р»РѕРєСЉС‚ СЃРµ С‡РµС‚Рµ РЅР° H (СЃРІРѕР±РѕРґРЅР°С‚Р° РїР°РјРµС‚), РєР°РєС‚Рѕ РІ COLD
-: LOAD BL 80 PARS<                                       \ LOAD РРњР• (РёРјРµС‚Рѕ РЅРµ СЃРµ СЂРµР¶Рµ) - РїР°РґР° РІ INCLUDE
-: INCLUDE ( name -- ) FOPEN 0= (R. ," no file"           \ РѕС‚РґРµР»РµРЅ С†РёРєСЉР»: СЂРµРґ РґРѕ 256 Р±Р°Р№С‚Р° РІ Р±СѓС„РµСЂР° РЅР° ACCEPT, EVAL, Р±РµР· OK Рё РµС…Рѕ
+   H $F010 BIOS DROP H 2 + H @ S>T ;   \ блокът се чете на H (свободната памет), както в COLD
+: LOAD BL 80 PARS<                                       \ LOAD ИМЕ (името не се реже) - пада в INCLUDE
+: INCLUDE ( name -- ) FOPEN 0= (R. ," no file"           \ отделен цикъл: ред до 256 байта в буфера на ACCEPT, EVAL, без OK и ехо
    BEGIN $200 $100 FACCEPT DUP 1+ WHILE EVAL REPEAT 2DROP
-   0 TO LTIB ;                                            \ Р±СѓС„РµСЂСЉС‚ Рµ РїСЂРµР·Р°РїРёСЃР°РЅ: РѕСЃС‚Р°РЅР°Р»РѕС‚Рѕ РѕС‚ СЂРµРґР° СЃ INCLUDE РѕС‚РїР°РґР°
+   0 TO LTIB ;                                            \ буферът е презаписан: останалото от реда с INCLUDE отпада
 
 \ ---------- interpreter loop ----------
 : WORDS T
    BEGIN DUP C@ WHILE DUP DUP C@ 7 AND SWAP 1+ SWAP TYPE SPACE NEXTE REPEAT DROP CR ;
 : OK ."  Ok" CR ." VM> " ;
 ' OK VECTOR vOK
-: (INIT) CLOSE DECIMAL ,<` 0 FOPEN DROP ;   \ РїСЂРё РіСЂРµС€РєР° РІСЃРёС‡РєРё С„Р°Р№Р»РѕРІРµ СЃРµ Р·Р°С‚РІР°СЂСЏС‚      \ РїСЂРё СЃС‚Р°СЂС‚ Рё СЃР»РµРґ РіСЂРµС€РєР°
+: (INIT) CLOSE DECIMAL ,<` 0 FOPEN DROP ;   \ при грешка всички файлове се затварят      \ при старт и след грешка
 ' (INIT) VECTOR vINIT
 : FORTH vINIT BEGIN $200 $100 ACCEPT EVAL vOK AGAIN ;
-: COLD ,<` H 2 + H @ S>T            \ СЂРµС‡РЅРёРєСЉС‚ [n][Р±Р°Р№С‚РѕРІРµ] РѕС‚ РѕР±СЂР°Р·Р° -> РїРѕРґ T ($8000), РєР°РєС‚Рѕ ONSTART РІСЉРІ VM65
+: COLD ,<` H 2 + H @ S>T            \ речникът [n][байтове] от образа -> под T ($8000), както ONSTART във VM65
    ." NIBFORTH on NVM (16 nibble ops)" CR FORTH ;
-: CODE>` CLOSE $6E25 , ,<` ;   \ С‚РѕРєРµРЅ $6E25 = DUP 1+ DROP IF (IF РІ СЃР»РѕС‚ 0): РІСЉСЂС…СЉС‚ -> cnt_lo:cnt_hi, VM-СЉС‚ СЃРєР°С‡Р° РєСЉРј РјР°С€РёРЅРЅРёСЏ РєРѕРґ СЃР»РµРґ РєР»РµС‚РєР°С‚Р°
-' BIOS =: BIOS                     \ BIOS ( ay adr -- ay' ) : JSR adr СЃ A:Y = ay (РІ VM-Р°: bios, С‚РѕРєРµРЅ $6E25)
+: CODE>` CLOSE $6E25 , ,<` ;   \ токен $6E25 = DUP 1+ DROP IF (IF в слот 0): върхът -> cnt_lo:cnt_hi, VM-ът скача към машинния код след клетката
+' BIOS =: BIOS                     \ BIOS ( ay adr -- ay' ) : JSR adr с A:Y = ay (в VM-а: bios, токен $6E25)
 : (ERRV) ( a n -- ) SPACE TOKN TYPE SPACE TYPE CR ." VM> " ;
 ' (ERRV) TO ERRV

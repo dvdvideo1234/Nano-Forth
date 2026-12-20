@@ -74,7 +74,7 @@ nibdone:
   nop
 '''
 org,code,sym=asm6502.assemble(CODE)
-x=nibforth.build(open('kernel.f').read(),base=0x53A)
+x=nibforth.build(open('kernel.f',encoding='cp1251').read(),base=0x53A)
 mem=bytearray(x.mem)                      # dictionary sits at its final place
 mem[org:org+len(code)]=code
 # reference: walk the dictionary in Python

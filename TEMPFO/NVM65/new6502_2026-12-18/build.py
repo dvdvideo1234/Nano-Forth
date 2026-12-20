@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
+# -*- coding: cp1251 -*-
 # build.py - N65FORTH.src (VM, 6502) + kernel.f (Forth) -> N65FORTH.bin + N65FORTH.ASM
 #   py build.py [dir]      (dir holds N65FORTH.src kernel.f nibforth.py asm6502.py; default: where build.py is)
 import sys, os
 d=os.path.abspath(sys.argv[1]) if len(sys.argv)>1 else os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0,d)
 import nibforth, asm6502
-src=open(os.path.join(d,'N65FORTH.src'),encoding='utf-8').read().replace('\r\n','\n')
-kern=open(os.path.join(d,'kernel.f'),encoding='utf-8').read()
+src=open(os.path.join(d,'N65FORTH.src'),encoding='cp1251').read().replace('\r\n','\n')
+kern=open(os.path.join(d,'kernel.f'),encoding='cp1251').read()
 if not src.endswith('\n'): src+='\n'
 org,vm,sym=asm6502.assemble(src+'\n  align 2\nforth:\n')
 base=sym['forth']
 x=nibforth.build(kern,base=base)
 img=x.image()
 open(os.path.join(d,'N65FORTH.bin'),'wb').write(vm+img)
-open(os.path.join(d,'VMSYMS.F'),'w').write(''.join('$%X VMSYM %s\n'%(v,k.upper()) for k,v in sorted(sym.items())))   # ÐµÑ‚Ð¸ÐºÐµÑ‚Ð¸Ñ‚Ðµ Ð½Ð° VM-Ð° Ð·Ð° XCOMP.F
-for nm,b in x.vocfiles.items(): open(os.path.join(d,nm),'wb').write(b)   # VOCAB> Ð˜ÐœÐ•: Ð´Ð²Ð¾Ð¸Ñ‡ÐµÐ½ Ñ€ÐµÑ‡Ð½Ð¸Ðº Ð·Ð° LOADV Ð˜ÐœÐ•
+open(os.path.join(d,'VMSYMS.F'),'w').write(''.join('$%X VMSYM %s\n'%(v,k.upper()) for k,v in sorted(sym.items())))   # åòèêåòèòå íà VM-à çà XCOMP.F
+for nm,b in x.vocfiles.items(): open(os.path.join(d,nm),'wb').write(b)   # VOCAB> ÈÌÅ: äâîè÷åí ðå÷íèê çà LOADV ÈÌÅ
 H='$%04X'
 L=[src.rstrip('\n').replace('\n','\r\n'),'','  align 2',
  ';'+'='*70,
@@ -24,5 +25,5 @@ L=[src.rstrip('\n').replace('\n','\r\n'),'','  align 2',
  ';'+'='*70,'forth:']
 for i in range(0,len(img),16):
     L.append('  db    '+','.join('$%02x'%b for b in img[i:i+16]))
-open(os.path.join(d,'N65FORTH.ASM'),'w',encoding='utf-8',newline='').write('\r\n'.join(L)+'\r\n')
+open(os.path.join(d,'N65FORTH.ASM'),'w',encoding='cp1251',newline='').write('\r\n'.join(L)+'\r\n')
 print('VM %s-%s (%d bytes), Forth image %s-%s (%d bytes), glue %s, dict -> %s'%(H%org,H%(base-1),len(vm),H%base,H%(x.end-1),len(img),H%x.glue,H%x.gdst))

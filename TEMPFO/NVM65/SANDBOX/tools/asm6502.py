@@ -115,5 +115,5 @@ def assemble(text,extra_syms=None,final_labels=None):
             except Exception as e: raise Exception('line %d: %s  [%s]'%(ln,e,l.strip()))
     return org,bytes(out),sym
 if __name__=='__main__':
-    org,b,sym=assemble(open(sys.argv[1],encoding='utf-8').read())
+    org,b,sym=assemble(open(sys.argv[1],encoding='cp1251').read())
     print(hex(org),len(b))

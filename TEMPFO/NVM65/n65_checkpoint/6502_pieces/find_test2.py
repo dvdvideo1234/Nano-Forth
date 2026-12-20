@@ -105,7 +105,7 @@ result:
 nibdone:
   nop
 '''
-x=nibforth.build(open('kernel.f').read(),base=0x53A)
+x=nibforth.build(open('kernel.f',encoding='cp1251').read(),base=0x53A)
 mem=bytearray(65536)
 a=x.latest; E=[]
 while x.mem[a]:
