@@ -3,10 +3,10 @@
 ;
 ;   primary opcodes (nibble):
 ;     0 JMP  1 +2/  2 DROP  3 NAND  4 IF  5 XOR  6 DUP  7 POP
-;     8 IF-  9 !R+ 10 PUSH 11 @R+  12 RET/ESC  13 XR  14 1+  15 RDROP
+;     8 NEXT 9 !R+ 10 PUSH 11 @R+  12 RET/ESC  13 XR  14 1+  15 RDROP
 ;   extended commands (QRET with a field, table entries 16..31):
-;     0 PARS 1 CMP 2 CMOVE> 3 CMOVE 4 A@ 5 A! 6 EX 7 U< 8 FIND 9 C!R-
-;    10 K 11 C!R+ 12 C@R+ 13 +* 14 !R- 15 -/
+;     0 PARS 1 CMP 2 CMOVE> 3 CMOVE 4 A@ 5 A! 6 EX 7 U< 8 FIND 9 1-
+;    10 K 11 C!R+ 12 C@R+ 13 +* 14 R2@ 15 -/
 ;   results on the stack: CMOVE ( src dst n -- dst+n ), CMOVE> ( src dst_end n -- dst' ) (PUSHMEM),
 ;   CMP ( a1 a2 n -- 0 | address in a2 of the first difference ), FIND ( s t r -- h f | s 0 )
 ;   A register after: FIND -> after the name / terminating 0, PARS -> the first unread byte
@@ -57,7 +57,7 @@ tblop:
         dw    n_xor              ;  5   QXOR   XOR
         dw    n_dup              ;  6   QDUP   dup
         dw    n_pop              ;  7   QPOP   pop
-        dw    n_ifm              ;  8   QIFM   if-
+        dw    n_next             ;  8   QNXT   next (брояч = върхът на R)
         dw    n_rstp             ;  9   QRSTP  !r+
         dw    n_push             ; 10   QPSH   push
         dw    n_rldp             ; 11   QRLDP  @r+
@@ -75,12 +75,12 @@ tblop:
         dw    x_ex               ; 22  ( 6) EX
         dw    x_ult              ; 23  ( 7) U<
         dw    x_find             ; 24  ( 8) (FIND
-        dw    x_crsm             ; 25  ( 9) C!R-
+        dw    x_dec1             ; 25  ( 9) 1-
         dw    x_k                ; 26  (10) K
         dw    x_crsp             ; 27  (11) C!R+
         dw    x_crlp             ; 28  (12) C@R+
         dw    x_pmul             ; 29  (13) (+*
-        dw    x_rsm              ; 30  (14) !R-
+        dw    x_r2               ; 30  (14) R2@
         dw    x_sdiv             ; 31  (15) (-/
 
   org   $340              ; right after the 64-byte dispatch table
@@ -330,18 +330,16 @@ n_inc1:                   ; Q1P  ( n -- n+1 )   inx: $100,x/$101,x - не излиза о
 inc1_e:
   jmp   nibdone
 
-n_ifm:
-  ; първо 1- (16-битов декремент на TOP), после условен преход/обход
-  pla                 ; top_lo
-  tsx                 ; X сочи под top_hi ($0101,x = top_hi)
-  sec
-  sbc   #$01          ; lo - 1
-  pha                 ; връща новия top_lo, SP остава балансиран
-  bcs   _no_decrhi    ; няма заем -> не намалява hi
-  dec   $0101,x       ; има заем -> hi - 1
-_no_decrhi:
-  lda   $0101,x       ; нов top_hi след 1-
-  bpl   n_jmp         ; прескача блока при >= 0
+n_next:
+  ; NEXT: брояч = върхът на R (16 бита): 1-, после преход при >= 0
+  ldx   RSP_X
+  lda   0,x
+  bne   nx_lo
+  dec   1,x
+nx_lo:
+  dec   0,x
+  lda   1,x           ; новият старши байт
+  bpl   n_jmp         ; >= 0 -> преход
 n_skip:               ; влиза в блока при < 0
   jmp   next
 
@@ -487,25 +485,27 @@ x_crsp:                   ; C!R+  ( c -- )   store byte at [R], R + 1
   pla
   jmp   next
 
-x_crsm:                   ; C!R-  ( c -- )   R - 1, then store byte at [R]
-  ldx   RSP_X
-  pla
-  tay
-  pla
-  jmp   _rsm
-
-x_rsm:                    ; !R-  ( x -- )    R - 2, then store the cell at [R]
-  ldx   RSP_X
-  jsr   decz
-  pla
-  tay
-  pla
-  sta   (0,x)
-_rsm:
-  jsr   decz
-  tya
-  sta   (0,x)
+x_dec1:                   ; 1-  ( x -- x-1 )
+  pla                 ; top_lo
+  tsx                 ; $0101,x = top_hi
+  sec
+  sbc   #$01
+  pha
+  bcs   xd_ok
+  dec   $0101,x
+xd_ok:
   jmp   next
+
+x_r2:                     ; R2@  ( -- x )   the SECOND R-stack element
+  ldx   RSP_X
+  inx
+  inx
+  bmi   xr2_a
+  ldx   #128
+xr2_a:
+  lda   1,x
+  ldy   0,x
+  jmp   nxphay
 
 x_k:                      ; K  ( -- x )   the THIRD R-stack element
   ldx   RSP_X

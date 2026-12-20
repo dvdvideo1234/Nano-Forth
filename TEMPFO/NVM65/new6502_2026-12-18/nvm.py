@@ -42,9 +42,9 @@ class NVM:
             elif op==5: t=ds.pop(); ds[-1]^=t         # QXOR
             elif op==6: ds.append(ds[-1] if ds else 0)
             elif op==7: ds.append(s.rs.pop())
-            elif op==8:
-                ds[-1]=(ds[-1]-1)&M16
-                if ds[-1]<0x8000: s.branch(k,cl)
+            elif op==8:                             # NEXT: брояч = върхът на R, 1-, преход при >= 0
+                s.rs[-1]=(s.rs[-1]-1)&M16
+                if s.rs[-1]<0x8000: s.branch(k,cl)
                 return
             elif op==9:
                 s.ww(s.rs[-1],ds.pop()); s.rs[-1]=(s.rs[-1]+2)&M16
@@ -93,10 +93,8 @@ class NVM:
             a=s.rs[-1]; ds.append(s.rb(a)); s.rs[-1]=(a+1)&M16
         elif i==11:                               # C!R+
             a=s.rs[-1]; s.wb(a,ds.pop()); s.rs[-1]=(a+1)&M16
-        elif i==9:                                # C!R-  (pre-decrement: R-=1, then store at [R])
-            a=(s.rs[-1]-1)&M16; s.rs[-1]=a; s.wb(a,ds.pop())
-        elif i==14:                               # !R-   (pre-decrement: R-=2, then store at [R])
-            a=(s.rs[-1]-2)&M16; s.rs[-1]=a; s.ww(a,ds.pop())
+        elif i==9: ds[-1]=(ds[-1]-1)&M16          # 1-
+        elif i==14: ds.append(s.rs[-2])           # R2@ = вторият елемент на R-стека
         elif i==4: ds.append(s.A)                 # A@
         elif i==5: s.A=ds.pop()                   # A!
         elif i==7: b=ds.pop(); a=ds.pop(); ds.append(M16 if a<b else 0)   # U<
