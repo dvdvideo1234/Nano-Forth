@@ -1,0 +1,14 @@
+STATUS.NOW - Nano-Forth/TEMPFO
+24.12.2026
+Думи и байтове: т.4 и т.5 са за примитивите и вътрешния интерпретатор,
+т.6 е за всички думи, т.7 - без файловете, които се зареждат с INCLUDE.
+т.8 - блокове от диск с буфери в паметта (BLOCK, BUFFER, UPDATE, FLUSH).
+т.9 - място над речника (HIPUSH, GETMEM), махане на имена (PRUNE, HIDE), връщане (FORGET, MARKER).
+
+======================================================================
+FORTH.COM = Nano-Forth/FORTH.COM; F2.COM е друг запис със същото ядро: виж status.now в Nano-Forth (FORTHK).
+COLOR.ASM, CLR86.ASM, BOOT.ASM, Generic.asm са colorForth - компилира машинен код, няма вътрешен интерпретатор (не е VM).
+
+Виртуална памет (BLOCK): да, във FORTH.COM и F2.COM; дефинициите са в 4TH.SCR. В BLOCKS.NVF е вариантът за NF7 (4 буфера по 1024 байта от $E000).
+
+Работа с речника: да, във FORTH.COM и F2.COM: FENCE, forget, FORGET, PRUNE, MARKER, /LOCALS, -HEAD; дефинициите са в 4TH.SCR и 4TH2.SCR. В EDITOR.NVF са <H и H>, в COMMON.NVF - MARKER (за NF7).

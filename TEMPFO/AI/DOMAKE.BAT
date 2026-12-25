@@ -1,0 +1,2 @@
+DEL N65NIB.OUT
+as65.exe -i -h0 -t -g -lN65NIB.lst -oN65NIB.bin N65NIB.ASM > N65NIB.OUT
