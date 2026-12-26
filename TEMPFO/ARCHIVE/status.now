@@ -133,8 +133,8 @@ VM: NVF1.COM, NVF2.COM
 VM: MINI.COM (= mini/MINI.COM), OLD_MINI.COM
 
 1. Тип (основен цикъл):        ITC (косвена нишка): lodsw / xchg di,ax / jmp [di]
-2. Регистри:                   IP=SI, W=DI; останалите не са проверени (няма сорс)
-3. Текстов интерпретатор:      не е установен
+2. Регистри:                   IP=SI, W=DI; останалите не са проверени (в mini/FRT01.SCR)
+3. Текстов интерпретатор:      INTERPRET е вектор: INTER = FINDING AWORD PERFORM INTERPRET; AWORD е таблица (число, компилиране, изпълнение), а [ и ] сменят къде се търси. По сорса FRT01.SCR в mini
 4. Думи в основното ядро:      не е преброен
 5. Размер на ядрото:           не е измерен отделно
 6. Общ брой думи:              не е преброен - форматът на речника не е разчетен
@@ -142,4 +142,4 @@ VM: MINI.COM (= mini/MINI.COM), OLD_MINI.COM
 8. Виртуална памет (BLOCK):    да: думите BLOCK, BUFFER, UPDATE, FLUSH, SAVE-BUFS, EMPTY-BUFS, LOAD, LIST са в образа, с NBUFS, BUFS и FBUFS; броят и адресът на буферите не са разчетени
 9. Работа с речника:           да, имената са в образа: MINI - FENCE, forget, FORGET, PRUNE, -HEADS, VOCLINK; OLD_MINI - същите
 Бележки:
-  - само образи, без сорс
+  - най-близкият сорс е mini/FRT01.SCR: в него са 363 от 400 имена на MINI и 344 от 373 на OLD_MINI
